@@ -31,7 +31,7 @@ export const MISSIONS = [
   {
     id: 'medicine-run', name: 'Medicine Run', from: 'brine', to: 'cinder',
     cargo: 'Fever medicine', brief: 'Fever at Cinder Pass and the light is going. Beat the clock — but a wrecked aeroplane delivers nothing.',
-    timeOfDay: 0.68, wind: 9, windFrom: 210, storm: 0.35, fuel: 84, rings: 3, timeLimit: 300,
+    timeOfDay: 0.68, wind: 9, windFrom: 210, storm: 0.35, fuel: 84, rings: 3, timeLimit: 330,
     urgency: 'URGENT', reward: 230, skill: 'Speed against the clock',
   },
   {
@@ -49,7 +49,7 @@ export const MISSIONS = [
   {
     id: 'last-light', name: 'Last Light', from: 'ember', to: 'frost',
     cargo: 'Evacuation supplies', brief: 'The storm of the decade is closing the valley. One last flight into Frostmere before dark — the pass must stay open.',
-    timeOfDay: 0.9, wind: 19, windFrom: 285, storm: 0.9, fuel: 78, rings: 3, timeLimit: 360,
+    timeOfDay: 0.9, wind: 19, windFrom: 285, storm: 0.9, fuel: 78, rings: 3, timeLimit: 450,
     urgency: 'CRITICAL', reward: 450, skill: 'Storm flying & the final landing',
   },
 ];

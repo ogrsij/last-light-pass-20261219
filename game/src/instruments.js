@@ -121,9 +121,12 @@ export function drawHud(ctx, view) {
   ctx.beginPath(); ctx.moveTo(w / 2 - 8, 16); ctx.lineTo(w / 2 + 8, 16); ctx.lineTo(w / 2, 28); ctx.closePath(); ctx.fill();
   text(ctx, `${String(Math.round(deg)).padStart(3, '0')}°`, w / 2, 76, 15, INK, 'center', 700);
 
-  // bottom instrument cluster
-  const by = mode === 'cockpit' ? h - 118 : h - 132;
-  panel(ctx, 18, by - 58, 560, 178);
+  // bottom instrument cluster (clear margin above the screen edge;
+  // slimmer and more translucent so the ring is not buried behind it)
+  const by = mode === 'cockpit' ? h - 132 : h - 146;
+  ctx.save(); ctx.globalAlpha = 0.94;
+  panel(ctx, 18, by - 58, 560, 172);
+  ctx.restore();
   gauge(ctx, 96, by + 22, 52, state.speed / 80, 'SPEED KM/H', String(kmh), state.stalled);
   gauge(ctx, 216, by + 22, 52, clamp(state.alt / 2600, 0, 1), 'ALTITUDE M', String(Math.round(state.alt)), false);
   attitude(ctx, 336, by + 22, 50, state);
@@ -133,7 +136,9 @@ export function drawHud(ctx, view) {
   text(ctx, state.stalled ? 'STALL!' : `${state.gForce.toFixed(1)} G`, 452, by + 96, 13, state.stalled ? '#ff6a55' : '#cfe0d8', 'center', 700);
 
   // bottom-right: fuel, prediction, damage
-  panel(ctx, w - 398, by - 58, 380, 178);
+  ctx.save(); ctx.globalAlpha = 0.94;
+  panel(ctx, w - 398, by - 58, 380, 172);
+  ctx.restore();
   text(ctx, 'FUEL', w - 376, by - 34, 13, GOLD, 'left', 800);
   ctx.save();
   ctx.fillStyle = '#141a23'; ctx.beginPath(); ctx.roundRect(w - 376, by - 22, 240, 20, 6); ctx.fill();
@@ -177,6 +182,15 @@ export function drawHud(ctx, view) {
   ctx.save();
   ctx.fillStyle = '#ffd76a';
   ctx.beginPath(); ctx.moveTo(ax, 88); ctx.lineTo(ax - 7, 100); ctx.lineTo(ax + 7, 100); ctx.closePath(); ctx.fill();
+  ctx.restore();
+  // destination label on a dark plate: readable against white cloud
+  ctx.save();
+  ctx.font = '800 11.5px Georgia, serif';
+  const tw = ctx.measureText(target.name.toUpperCase()).width;
+  ctx.fillStyle = 'rgba(10,14,20,0.78)';
+  ctx.beginPath(); ctx.roundRect(ax - tw / 2 - 8, 101, tw + 16, 21, 6); ctx.fill();
+  ctx.strokeStyle = 'rgba(216,178,92,0.5)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.roundRect(ax - tw / 2 - 8, 101, tw + 16, 21, 6); ctx.stroke();
   ctx.restore();
   text(ctx, target.name.toUpperCase(), ax, 112, 11.5, GOLD, 'center', 800);
 }

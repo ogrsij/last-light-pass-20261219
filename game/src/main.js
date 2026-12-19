@@ -81,8 +81,12 @@ function setupSortie(m, route) {
     const t = (i + 1) / (m.rings + 1);
     const x = lerp(lerp(from.x, midX, t), lerp(midX, to.x, t), t);
     const z = lerp(lerp(from.z, midZ, t), lerp(midZ, to.z, t), t);
+    // Ring altitude follows a smooth profile between the two shelves
+    // (never below terrain + 300): departing a high village must not
+    // demand a 800 m dive to the first ring (v3 playability fix).
+    const profileAlt = lerp(villageShelf(from), villageShelf(to), t) + 270;
     rings.push({
-      x, z, alt: terrainHeight(x, z) + 300, r: 85,
+      x, z, alt: Math.max(terrainHeight(x, z) + 300, profileAlt), r: 85,
       heading: Math.atan2(to.x - from.x, to.z - from.z), done: false, next: i === 0,
     });
   }
@@ -557,20 +561,20 @@ function drawRoute(dt) {
   }, 64, 140, 470);
   panel(ctx, 64, 620, 470, 40);
   text(ctx, 'The storm eats eastward — when it reaches the canyon, that route closes.',
-    80, 640, 14.5, '#e6ddc6', 'left', 600);
+    82, 640, 13.5, '#e6ddc6', 'left', 600);
 
   const routes = planRoutes(from, to, mission, mission.fuel, career.upgrades);
   routes.forEach((r, i) => {
     const y = 140 + i * 216;
-    panel(ctx, 574, y, 642, 196);
+    panel(ctx, 574, y, 642, 202);
     text(ctx, `${i + 1}. ${r.name.toUpperCase()}`, 606, y + 38, 25, i === 0 ? '#ffd76a' : '#8fd0c9', 'left', 800);
     wrapText(r.note, 606, y + 70, 560, 15.5, '#e6ddc6', 21);
     text(ctx, `${(r.dist / 1000).toFixed(1)} km   ·   ~${r.minutes.toFixed(1)} min   ·   fuel needed ${Math.round(r.fuelNeed)}%`,
-      606, y + 108, 17, INK, 'left', 700);
+      606, y + 120, 17, INK, 'left', 700);
     const verdictColor = r.verdict === 'COMFORTABLE' ? '#8fb996' : r.verdict === 'TIGHT' ? '#e8b07d' : '#ff8a75';
-    text(ctx, `${r.verdict} — arrival margin ${Math.round(r.margin)}%`, 606, y + 140, 17, verdictColor, 'left', 800);
+    text(ctx, `${r.verdict} — arrival margin ${Math.round(r.margin)}%`, 606, y + 152, 17, verdictColor, 'left', 800);
     text(ctx, i === 0 ? 'Rough air ×1.45 · fuel burn +14% · storm can shut it' : 'Calm air ×0.55 · normal burn · storm cannot shut it',
-      606, y + 168, 15, '#cfe0d8', 'left', 600);
+      606, y + 180, 15, '#cfe0d8', 'left', 600);
     button(1010, y + 118, 174, 52, 'FLY IT  →', () => setupSortie(mission, r.id), { primary: true });
   });
   panel(ctx, 574, 580, 642, 84);
@@ -663,7 +667,7 @@ function drawDebrief(dt) {
   text(ctx, `Fuel remaining ${Math.round(r.fuelLeft)}%   ·   Rings ${r.ringsHit}/${r.ringsTotal}   ·   Damage ${Math.round(r.damageTotal * 100)}%`,
     166, 548, 17, INK, 'left', 700);
   text(ctx, villageStatus(villageById(mission.to)), 166, 574, 15, '#8fb996', 'left', 600);
-  if (r.medals.length) text(ctx, `🏅 ${r.medals.join('   ·   ')}`, 166, 600, 16, GOLD, 'left', 800);
+  if (r.medals.length) text(ctx, `🏅 ${r.medals.join('  ·  ')}`, 166, 600, 13, GOLD, 'left', 800);
 
   // Flight recorder: map track (labels clamped inside the frame),
   // ring gates, touchdown point, then altitude / speed / fuel traces.
@@ -708,29 +712,31 @@ function drawDebrief(dt) {
     ctx.save(); ctx.font = '700 12.5px Arial, sans-serif';
     const tw = ctx.measureText(v.name).width; ctx.restore();
     const lx = clamp(gx(v.x), 784 + tw / 2, 1092 - tw / 2);
-    const ly = v.id === to.id ? gz(v.z) - 14 : gz(v.z) + 16;
+    const ly = clamp(v.id === to.id ? gz(v.z) - 20 : gz(v.z) + 20, 238, 404);
     ctx.fillStyle = 'rgba(10,14,20,0.72)';
     ctx.beginPath(); ctx.roundRect(lx - tw / 2 - 5, ly - 9, tw + 10, 18, 5); ctx.fill();
     text(ctx, v.name, lx, ly, 12.5, v.id === to.id ? GOLD : INK, 'center', 700, 'Arial, sans-serif');
   }
   text(ctx, 'N ↑', 1084, 234, 13, GOLD, 'center', 800, 'Arial, sans-serif');
   // traces: altitude, speed, fuel over the sortie
+  const first = r.path[0] || {}, last = r.path[r.path.length - 1] || {};
   const traces = [
-    ['ALT', '#8fd0c9', (pt) => pt.alt / 2600],
-    ['SPD', '#ffd76a', (pt) => (pt.speed || 0) / 80],
-    ['FUEL', '#8fb996', (pt) => (pt.fuel != null ? pt.fuel : 100) / 100],
+    ['ALT m', '#8fd0c9', (pt) => pt.alt / 2600, `${Math.round(first.alt || 0)}→${Math.round(last.alt || 0)}`],
+    ['SPD km/h', '#ffd76a', (pt) => (pt.speed || 0) / 80, `${Math.round((first.speed || 0) * 3.6)}→${Math.round((last.speed || 0) * 3.6)}`],
+    ['FUEL %', '#8fb996', (pt) => (pt.fuel != null ? pt.fuel : 100) / 100, `${Math.round(first.fuel ?? 100)}→${Math.round(last.fuel ?? 100)}`],
   ];
-  traces.forEach(([label, color, fn], ti) => {
+  traces.forEach(([label, color, fn, range], ti) => {
     const ty = 436 + ti * 26;
-    text(ctx, label, 784, ty + 7, 10.5, color, 'left', 800, 'Arial, sans-serif');
+    text(ctx, label, 784, ty + 7, 9.5, color, 'left', 800, 'Arial, sans-serif');
+    text(ctx, range, 1092, ty + 7, 10, color, 'right', 700, 'Arial, sans-serif');
     ctx.save();
     ctx.fillStyle = 'rgba(20,28,38,0.8)';
-    ctx.beginPath(); ctx.roundRect(828, ty, 264, 15, 4); ctx.fill();
+    ctx.beginPath(); ctx.roundRect(842, ty, 178, 15, 4); ctx.fill();
     if (r.path.length > 1) {
       ctx.strokeStyle = color; ctx.lineWidth = 1.9;
       ctx.beginPath();
       r.path.forEach((pt, i) => {
-        const x = 830 + i / (r.path.length - 1) * 260;
+        const x = 844 + i / (r.path.length - 1) * 174;
         const yy = ty + 13 - clamp(fn(pt), 0, 1) * 11;
         if (i === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
       });

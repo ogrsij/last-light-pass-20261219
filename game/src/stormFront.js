@@ -80,7 +80,9 @@ export function fuelPrediction(state, target, opts = {}) {
   const seconds = dist / groundSpeed;
   const tankMul = opts.upgrades && opts.upgrades.tanks ? 0.82 : 1;
   const roughMul = opts.route === 'canyon' ? 1.14 : 1.0;
-  const burnRate = (0.02 + Math.max(0.45, state.throttle) * 0.11) * tankMul * roughMul;
+  // +15% for climb, turns and the approach pattern: measured sorties
+  // burned 2-10 points more than the raw cruise figure (v3 check).
+  const burnRate = (0.02 + Math.max(0.45, state.throttle) * 0.11) * tankMul * roughMul * 1.15;
   const arrivalFuel = state.fuel - burnRate * seconds;
   return { dist, seconds, arrivalFuel, reachable: arrivalFuel > 2, alongWind };
 }

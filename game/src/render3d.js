@@ -1,11 +1,12 @@
-// render3d.js — LAST LIGHT's valley renderer (v2).
-// A software 3D renderer on a 2D canvas, rebuilt after review:
-// two terrain LOD rings with sun-lit normals, slope/height/noise
-// colour, a glinting river ribbon, thousands of pines and rocks,
-// 3D village houses, layered clouds and a storm curtain, a detailed
-// high-wing courier, and a riveted cockpit with yoke and throttle.
-// No library, no assets: every pixel is drawn from the same numbers
-// the flight model flies in, so the world you see is the world you hit.
+// render3d.js — LAST LIGHT's valley renderer (v3).
+// Intentionally designed low-poly, not attempted photorealism: warm
+// last-light against dark storm cloud is the game's visual signature.
+// Seamless two-ring terrain (quads overlap a hair so no grid shows),
+// aerial-perspective ridge silhouettes, strata rock, snowfields, dense
+// forest speckle, a glinting river, 3D villages with lit windows,
+// sculpted clouds with lit rims, a rear three-quarter rescue aeroplane
+// whose direction reads at a glance, and a cockpit with a clear centre
+// view. No library, no assets: the world you see is the world you hit.
 
 import { terrainHeight, valleyCentre, villageHouses, runwayEnds, hash2, pineAt } from './world.js';
 import { VILLAGES } from './missions.js';
@@ -15,11 +16,11 @@ const lerp = (a, b, t) => a + (b - a) * t;
 
 export function skyPalette(t) {
   const stops = [
-    { t: 0.0, top: '#26365a', mid: '#7d8aa5', low: '#e8a56d', sun: '#ffd9a0', fog: '#c9a98c' },
-    { t: 0.35, top: '#2f66a3', mid: '#8fb8d8', low: '#e6efe2', sun: '#fff3d0', fog: '#c3d4dc' },
-    { t: 0.62, top: '#3d5f96', mid: '#a3aec2', low: '#f0b978', sun: '#ffcf8e', fog: '#cbb49a' },
-    { t: 0.85, top: '#232c4c', mid: '#6d5570', low: '#e8734a', sun: '#ff9a55', fog: '#9a7a74' },
-    { t: 1.0, top: '#0c1428', mid: '#28324e', low: '#5a4a5e', sun: '#e8e4d8', fog: '#45455c' },
+    { t: 0.0, top: '#1d2c52', mid: '#7d86a8', low: '#f2a65e', sun: '#ffe0ae', fog: '#cfa98a' },
+    { t: 0.35, top: '#2563a8', mid: '#8fc3e2', low: '#eef0d8', sun: '#fff6d8', fog: '#bfd6dd' },
+    { t: 0.62, top: '#2e4f8e', mid: '#9aa8c4', low: '#ffb45e', sun: '#ffd28e', fog: '#d3b18e' },
+    { t: 0.85, top: '#1b2447', mid: '#6d4f6e', low: '#f2763f', sun: '#ffa055', fog: '#a07a72' },
+    { t: 1.0, top: '#0a1226', mid: '#26304e', low: '#6b4a5a', sun: '#e8e4d8', fog: '#484a60' },
   ];
   let a = stops[0], b = stops[stops.length - 1];
   for (let i = 0; i < stops.length - 1; i++) if (t >= stops[i].t && t <= stops[i + 1].t) { a = stops[i]; b = stops[i + 1]; break; }
@@ -86,20 +87,23 @@ export function makeCamera(state, mode, w, h) {
 // where the slope allows; forest darkens with grain so slopes read as
 // wooded, not painted.
 function terrainColor(height, slope, x, z, sunDot, timeOfDay) {
-  const grain = hash2(Math.floor(x / 47), Math.floor(z / 47)) * 0.16
-    + hash2(Math.floor(x / 13), Math.floor(z / 13)) * 0.07;
+  const grain = hash2(Math.floor(x / 47), Math.floor(z / 47)) * 0.14
+    + hash2(Math.floor(x / 13), Math.floor(z / 13)) * 0.06;
+  // rock strata: bands follow height so cliffs read as layered stone
+  const strata = 0.92 + 0.16 * Math.sin(height * 0.055 + hash2(Math.floor(x / 500), Math.floor(z / 500)) * 3);
   let c;
-  const snowLine = 1180 + hash2(Math.floor(x / 300), Math.floor(z / 300)) * 260;
-  if (height > snowLine && slope < 1.05) c = [238, 242, 248];
-  else if (slope > 1.15) c = [108, 100, 96];
-  else if (height > 1050) c = slope > 0.6 ? [126, 116, 106] : [96, 108, 82];
-  else if (height > 640) c = slope > 0.7 ? [104, 100, 84] : [64, 98, 62];
-  else if (height > 300) c = [54, 90, 56];
-  else if (height > 150) c = [76, 112, 66];
-  else c = [102, 136, 80];
-  if (height < 130 && Math.abs(x - valleyCentre(z)) < 300) c = [128, 138, 96]; // river banks
-  const warm = timeOfDay > 0.6 ? 1.06 : 1.0;
-  const s = clamp(0.52 + sunDot * 0.78, 0.42, 1.28) * (0.9 + grain);
+  const snowLine = 1120 + hash2(Math.floor(x / 300), Math.floor(z / 300)) * 280;
+  if (height > snowLine && slope < 1.0) c = [242, 246, 252];
+  else if (height > snowLine - 140 && slope < 0.55) c = [214, 222, 232]; // snow patches
+  else if (slope > 1.05) c = [112 * strata, 98 * strata, 92 * strata];
+  else if (height > 1000) c = slope > 0.55 ? [132 * strata, 118 * strata, 104 * strata] : [92, 110, 80];
+  else if (height > 640) c = slope > 0.65 ? [108 * strata, 102 * strata, 84 * strata] : [52, 92, 58];
+  else if (height > 300) c = slope > 0.8 ? [96, 96, 76] : [42, 84, 52];
+  else if (height > 150) c = [62, 108, 60];
+  else c = [94, 134, 74];
+  if (height < 140 && Math.abs(x - valleyCentre(z)) < 320) c = [132, 140, 92]; // meadow banks
+  const warm = timeOfDay > 0.6 ? 1.1 : timeOfDay < 0.2 ? 1.05 : 1.0;
+  const s = clamp(0.46 + sunDot * 0.92, 0.36, 1.34) * (0.92 + grain);
   return [clamp(c[0] * s * warm, 0, 255), clamp(c[1] * s, 0, 255), clamp(c[2] * s * (2 - warm), 0, 255)]
     .map(Math.round);
 }
@@ -117,12 +121,24 @@ export function drawScene(ctx, view) {
   ctx.fillStyle = sky; ctx.fillRect(0, 0, w, h);
   const sunP = cam.project(state.x + Math.sin(sunDir) * 9000, state.alt + 1500 - mission.timeOfDay * 1900, state.z + Math.cos(sunDir) * 9000);
   if (sunP) {
-    const g = ctx.createRadialGradient(sunP.x, sunP.y, 4, sunP.x, sunP.y, 260);
-    g.addColorStop(0, pal.sun); g.addColorStop(0.16, 'rgba(255,205,150,0.55)'); g.addColorStop(1, 'rgba(255,200,140,0)');
-    ctx.globalAlpha = 0.9; ctx.fillStyle = g;
-    ctx.beginPath(); ctx.arc(sunP.x, sunP.y, 260, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
-    ctx.fillStyle = pal.sun; ctx.beginPath(); ctx.arc(sunP.x, sunP.y, 24, 0, 7); ctx.fill();
+    const lowSun = mission.timeOfDay > 0.55 || mission.timeOfDay < 0.18;
+    const R = lowSun ? 430 : 280;
+    const g = ctx.createRadialGradient(sunP.x, sunP.y, 4, sunP.x, sunP.y, R);
+    g.addColorStop(0, pal.sun); g.addColorStop(0.14, 'rgba(255,190,120,0.62)');
+    g.addColorStop(0.45, 'rgba(255,150,90,0.22)'); g.addColorStop(1, 'rgba(255,140,80,0)');
+    ctx.globalAlpha = 0.95; ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(sunP.x, sunP.y, R, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
+    ctx.fillStyle = pal.sun; ctx.beginPath(); ctx.arc(sunP.x, sunP.y, lowSun ? 30 : 23, 0, 7); ctx.fill();
+    // horizontal haze band through the sun — the last-light signature
+    if (lowSun) {
+      const hg = ctx.createLinearGradient(0, sunP.y - 46, 0, sunP.y + 46);
+      hg.addColorStop(0, 'rgba(255,170,100,0)'); hg.addColorStop(0.5, 'rgba(255,170,100,0.2)'); hg.addColorStop(1, 'rgba(255,170,100,0)');
+      ctx.fillStyle = hg; ctx.fillRect(0, sunP.y - 46, w, 92);
+    }
   }
+  // distant ridge silhouettes: three aerial-perspective layers so the
+  // horizon has depth before the terrain mesh even starts
+  drawRidgeSilhouettes(ctx, cam, state, mission, pal);
   ctx.save();
   for (let i = 0; i < 7; i++) {
     const cz = state.z + 2600 + i * 1400;
@@ -135,7 +151,7 @@ export function drawScene(ctx, view) {
 
   // --- terrain: fine mesh near, coarse ring to the horizon
   const fogFar = 2400 + storm.visibility * 4600;
-  drawTerrainRing(ctx, cam, state, 96, 4300, 0, pal, sunVec, fogFar, mission.timeOfDay);
+  drawTerrainRing(ctx, cam, state, 112, 4300, 0, pal, sunVec, fogFar, mission.timeOfDay);
   drawTerrainRing(ctx, cam, state, 384, 10500, 4100, pal, sunVec, fogFar * 1.5, mission.timeOfDay, true);
 
   // --- river ribbon down the valley floor, glinting
@@ -229,6 +245,32 @@ export function drawScene(ctx, view) {
   return cam;
 }
 
+function drawRidgeSilhouettes(ctx, cam, state, mission, pal) {
+  const layers = [
+    { dist: 15000, base: 1500, amp: 1500, mix: 0.78 },
+    { dist: 11800, base: 1150, amp: 1250, mix: 0.6 },
+    { dist: 9200, base: 850, amp: 1000, mix: 0.42 },
+  ];
+  const fog = pal.fog.match(/\d+/g).map(Number);
+  const dark = mission.timeOfDay > 0.72 ? [38, 44, 66] : [52, 74, 92];
+  for (const L of layers) {
+    ctx.fillStyle = `rgba(${dark.map((v, i) => Math.round(lerp(v, fog[i], L.mix))).join(',')},0.92)`;
+    ctx.beginPath();
+    let started = false;
+    for (let i = 0; i <= 44; i++) {
+      const a = state.heading + (i / 44 - 0.5) * 2.5;
+      const wx = state.x + Math.sin(a) * L.dist, wz = state.z + Math.cos(a) * L.dist;
+      const peak = L.base + (Math.sin(wx * 0.00031 + wz * 0.00017) * 0.5 + 0.5) * L.amp
+        + hash2(Math.floor(wx / 1400), Math.floor(wz / 1400)) * L.amp * 0.45;
+      const p = cam.project(wx, peak, wz);
+      if (!p) continue;
+      if (!started) { ctx.moveTo(p.x, cam.h); ctx.lineTo(p.x, p.y); started = true; }
+      else ctx.lineTo(p.x, p.y);
+    }
+    if (started) { ctx.lineTo(cam.w, cam.h); ctx.closePath(); ctx.fill(); }
+  }
+}
+
 function drawTerrainRing(ctx, cam, state, step, radius, innerSkip, pal, sunVec, fogFar, timeOfDay, farRing = false) {
   const gx0 = Math.floor((state.x - radius) / step), gx1 = Math.ceil((state.x + radius) / step);
   const gz0 = Math.floor((state.z - radius) / step), gz1 = Math.ceil((state.z + radius) / step);
@@ -266,15 +308,27 @@ function drawTerrainRing(ctx, cam, state, step, radius, innerSkip, pal, sunVec, 
     const slope = Math.hypot(dHx, dHz);
     const hMid = (h00 + h10 + h11 + h01) / 4;
     const fogF = clamp((q.depth - 650) / fogFar, 0, farRing ? 0.96 : 0.92);
-    ctx.fillStyle = fogMix(terrainColor(hMid, slope, x + step / 2, z + step / 2, sunDot, timeOfDay), pal.fog, fogF);
-    ctx.beginPath();
-    ctx.moveTo(pts[0].x, pts[0].y);
-    for (let i = 1; i < 4; i++) ctx.lineTo(pts[i].x, pts[i].y);
-    ctx.closePath(); ctx.fill();
+    // Expand each quad a hair past its edges: adjacent fills overlap
+    // instead of leaving hairline gaps — the visible grid is gone.
+    const cxp = (pts[0].x + pts[1].x + pts[2].x + pts[3].x) / 4;
+    const cyp = (pts[0].y + pts[1].y + pts[2].y + pts[3].y) / 4;
+    const grow = farRing ? 1.035 : 1.06;
+    const ep = pts.map((p) => ({ x: cxp + (p.x - cxp) * grow, y: cyp + (p.y - cyp) * grow }));
+    // Two triangles with slightly different light: facets read as
+    // intentional low-poly planes, never as a spreadsheet grid.
+    const base = terrainColor(hMid, slope, x + step / 2, z + step / 2, sunDot, timeOfDay);
+    const tri = (a, b, c, shadeF) => {
+      ctx.fillStyle = fogMix(base.map((v) => clamp(Math.round(v * shadeF), 0, 255)), pal.fog, fogF);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.lineTo(c.x, c.y);
+      ctx.closePath(); ctx.fill();
+    };
+    const flip = hash2(q.gx, q.gz) > 0.5;
+    if (flip) { tri(ep[0], ep[1], ep[2], 1.0); tri(ep[0], ep[2], ep[3], 0.93); }
+    else { tri(ep[0], ep[1], ep[3], 0.97); tri(ep[1], ep[2], ep[3], 1.03); }
     // forest speckle on near wooded quads: dark flecks that read as canopy
-    if (!farRing && q.depth < 2400 && hMid > 170 && hMid < 900 && slope < 0.8) {
+    if (!farRing && q.depth < 2100 && hMid > 150 && hMid < 980 && slope < 0.85) {
       const n = 5;
-      ctx.fillStyle = 'rgba(24,44,30,0.5)';
+      ctx.fillStyle = 'rgba(20,42,28,0.55)';
       for (let i = 0; i < n; i++) {
         const fx = x + hash2(q.gx * 7 + i, q.gz * 3) * step;
         const fz = z + hash2(q.gx * 3, q.gz * 7 + i) * step;
@@ -317,7 +371,7 @@ function drawRiver(ctx, cam, state, time, pal) {
 
 function drawScatter(ctx, cam, state, pal, timeOfDay) {
   const items = [];
-  const R = 2700, cell = 90;
+  const R = 2300, cell = 95;
   const gx0 = Math.floor((state.x - R) / cell), gx1 = Math.ceil((state.x + R) / cell);
   const gz0 = Math.floor((state.z - R) / cell), gz1 = Math.ceil((state.z + R) / cell);
   for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) {
@@ -335,7 +389,7 @@ function drawScatter(ctx, cam, state, pal, timeOfDay) {
     if (!base || base.x < -40 || base.x > cam.w + 40) continue;
     const s = base.scale;
     const treeH = t.s * 2.6 * s;
-    if (treeH < 2.2) continue;
+    if (treeH < 3) continue;
     const fogF = clamp((t.depth - 800) / 3200, 0, 0.85);
     // shadow blob
     ctx.fillStyle = 'rgba(20,30,24,0.35)';
@@ -395,35 +449,67 @@ function drawStormWall(ctx, cam, state, storm, time) {
 
 function drawClouds(ctx, cam, state, mission, time) {
   ctx.save();
-  const dusk = mission.timeOfDay > 0.72;
-  for (let i = 0; i < 30; i++) {
-    const cx = (hash2(i, 21) - 0.5) * 12000 + state.x * 0.92 + Math.sin(time * 0.01 + i) * 60;
-    const cz = state.z + hash2(i, 22) * 9800 - 1800;
-    const alt = 2050 + hash2(i, 23) * 650;
+  const dusk = mission.timeOfDay > 0.6 || mission.timeOfDay < 0.18;
+  const stormy = mission.storm > 0.5;
+  for (let i = 0; i < 26; i++) {
+    const cx = (hash2(i, 21) - 0.5) * 13000 + state.x * 0.92 + Math.sin(time * 0.01 + i) * 70;
+    const cz = state.z + hash2(i, 22) * 10500 - 1600;
+    const alt = 1950 + hash2(i, 23) * 650;
     const p = cam.project(cx, alt, cz);
-    if (!p || p.x < -340 || p.x > cam.w + 340) continue;
-    const s = clamp(135 * p.scale, 8, 175);
-    for (let j = 0; j < 5; j++) {
-      const ox = (j - 2) * s * 0.52, oy = Math.sin(j * 2.1 + i) * s * 0.1;
-      const rx = s * (0.82 - Math.abs(j - 2) * 0.13), ry = s * 0.3;
-      ctx.fillStyle = dusk ? 'rgba(96,78,96,0.55)' : 'rgba(214,222,230,0.6)';
-      ctx.beginPath(); ctx.ellipse(p.x + ox, p.y + oy + ry * 0.35, rx, ry, 0, 0, 7); ctx.fill();
-      ctx.fillStyle = dusk ? 'rgba(244,178,138,0.62)' : 'rgba(252,250,244,0.68)';
-      ctx.beginPath(); ctx.ellipse(p.x + ox - rx * 0.12, p.y + oy - ry * 0.22, rx * 0.86, ry * 0.82, 0, 0, 7); ctx.fill();
+    if (!p || p.x < -420 || p.x > cam.w + 420) continue;
+    const s = clamp(240 * p.scale, 12, 270);
+    // One sculpted cloud: irregular domed top, flatter shaded base,
+    // warm rim on the sun side. No repeated cotton ellipses.
+    const lobes = 6;
+    const pts = [];
+    for (let j = 0; j <= lobes; j++) {
+      const t = j / lobes;
+      const lx = (t - 0.5) * s * 2.6;
+      const dome = Math.sin(t * Math.PI) * s * 0.52 * (0.75 + hash2(i * 9 + j, 5) * 0.5);
+      pts.push([p.x + lx, p.y - dome]);
     }
+    const baseY = p.y + s * 0.16;
+    const body = ctx.createLinearGradient(0, p.y - s * 0.6, 0, baseY + s * 0.1);
+    if (stormy) { body.addColorStop(0, 'rgba(88,92,112,0.82)'); body.addColorStop(1, 'rgba(40,44,60,0.88)'); }
+    else if (dusk) { body.addColorStop(0, 'rgba(250,196,150,0.85)'); body.addColorStop(0.55, 'rgba(196,140,140,0.78)'); body.addColorStop(1, 'rgba(96,78,102,0.8)'); }
+    else { body.addColorStop(0, 'rgba(255,253,246,0.9)'); body.addColorStop(1, 'rgba(178,196,214,0.82)'); }
+    ctx.fillStyle = body;
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], baseY);
+    for (let j = 0; j < pts.length; j++) {
+      const [x, y] = pts[j];
+      if (j === 0) ctx.quadraticCurveTo(x, y, x + s * 0.22, y + s * 0.06);
+      else {
+        const [px, py] = pts[j - 1];
+        ctx.quadraticCurveTo(px + s * 0.2, Math.min(py, y) - s * 0.14, x, y + s * 0.04);
+      }
+    }
+    ctx.quadraticCurveTo(p.x + s * 1.34, baseY, p.x + s * 1.05, baseY + s * 0.05);
+    ctx.lineTo(p.x - s * 1.05, baseY + s * 0.05);
+    ctx.quadraticCurveTo(p.x - s * 1.34, baseY, pts[0][0], baseY);
+    ctx.closePath(); ctx.fill();
+    // lit rim along the dome
+    ctx.strokeStyle = dusk ? 'rgba(255,214,160,0.85)' : 'rgba(255,255,252,0.8)';
+    ctx.lineWidth = Math.max(1.2, s * 0.045);
+    ctx.beginPath();
+    pts.forEach(([x, y], j) => { if (j === 0) ctx.moveTo(x, y + 2); else ctx.lineTo(x, y + 2); });
+    ctx.stroke();
+    // shaded belly
+    ctx.fillStyle = stormy ? 'rgba(28,32,46,0.35)' : 'rgba(90,90,120,0.2)';
+    ctx.beginPath(); ctx.ellipse(p.x, baseY + s * 0.02, s * 1.02, s * 0.13, 0, 0, 7); ctx.fill();
   }
   // cloud sea pooling in the low valley at dawn/dusk
-  if ((mission.timeOfDay > 0.6 || mission.timeOfDay < 0.18) && state.alt < 980) {
+  if ((mission.timeOfDay > 0.6 || mission.timeOfDay < 0.18) && state.alt < 1050) {
     for (let i = 0; i < 14; i++) {
       const cz = state.z + 900 + i * 620;
       const cx = valleyCentre(cz) + (hash2(i, 41) - 0.5) * 900;
       const p = cam.project(cx, 330 + hash2(i, 42) * 90, cz);
       if (!p) continue;
-      const s = clamp(300 * p.scale, 16, 240);
+      const s = clamp(320 * p.scale, 16, 260);
       for (let k = 0; k < 3; k++) {
-        ctx.fillStyle = `rgba(246,238,228,${0.16 - k * 0.04})`;
+        ctx.fillStyle = `rgba(248,226,204,${0.15 - k * 0.04})`;
         ctx.beginPath();
-        ctx.ellipse(p.x + (k - 1) * s * 0.4, p.y + k * 3, s * (1 - k * 0.18), s * 0.13, 0, 0, 7);
+        ctx.ellipse(p.x + (k - 1) * s * 0.42, p.y + k * 3, s * (1 - k * 0.18), s * 0.12, 0, 0, 7);
         ctx.fill();
       }
     }
@@ -566,168 +652,185 @@ function shade(hex, f) {
   return `rgb(${Math.round(r * f)},${Math.round(g * f)},${Math.round(b * f)})`;
 }
 
-// The aeroplane: a high-wing mountain courier in cream and rescue red,
-// seen from behind-above. Layered fuselage shading, wing with ailerons
-// and flap lines, struts, cabin glass with frames, exhausts, gear legs
-// with wheels and spats, tail feathers, nav lights and registration.
+// The aeroplane from behind and slightly above — tail nearest the
+// camera, fuselage tapering forward to the cowling and propeller, so
+// nose, tail and direction of travel read instantly. Cream and rescue
+// red, warm rim light on the sun side, dark outline against terrain.
 export function drawAircraft(ctx, w, h, state, time) {
-  const cx = w / 2, cy = h * 0.575 - state.pitch * 74;
+  const cx = w / 2, cy = h * 0.565 - state.pitch * 70;
   ctx.save();
   ctx.translate(cx, cy);
-  ctx.rotate(state.roll * 0.9);
-  const squash = 1 - Math.abs(state.pitch) * 0.16;
-  ctx.scale(1.04, 1.04 * squash);
+  ctx.rotate(state.roll * 0.92);
+  const squash = 1 - Math.abs(state.pitch) * 0.14;
+  ctx.scale(1.06, 1.06 * squash);
+  ctx.lineJoin = 'round';
 
-  // soft shadow of the wing on the fuselage / ground hint
-  ctx.fillStyle = 'rgba(18,20,26,0.22)';
-  ctx.beginPath(); ctx.ellipse(6, 66, 120, 13, 0, 0, 7); ctx.fill();
+  // propeller blur beyond the nose (far end, small)
+  if (state.throttle > 0.03) {
+    ctx.save();
+    ctx.globalAlpha = 0.1 + state.throttle * 0.1;
+    ctx.fillStyle = '#1c2026';
+    ctx.beginPath(); ctx.ellipse(0, -86, 52, 40, 0, 0, 7); ctx.fill();
+    ctx.globalAlpha = 0.3; ctx.strokeStyle = '#14171c'; ctx.lineWidth = 7;
+    const a0 = time * 24 % (Math.PI * 2);
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath(); ctx.arc(0, -86, 46, a0 + i * 2.1, a0 + i * 2.1 + 0.9); ctx.stroke();
+    }
+    ctx.restore();
+  }
 
-  // tailplane with elevator line and trim tab
-  const tailGrad = ctx.createLinearGradient(-64, 0, 64, 0);
-  tailGrad.addColorStop(0, '#7e2a25'); tailGrad.addColorStop(0.5, '#b23c33'); tailGrad.addColorStop(1, '#7e2a25');
-  ctx.fillStyle = tailGrad;
-  ctx.beginPath();
-  ctx.moveTo(-66, 30); ctx.lineTo(-30, 22); ctx.lineTo(30, 22); ctx.lineTo(66, 30);
-  ctx.lineTo(58, 42); ctx.lineTo(-58, 42); ctx.closePath(); ctx.fill();
-  ctx.strokeStyle = 'rgba(60,20,18,0.55)'; ctx.lineWidth = 1.6;
-  ctx.beginPath(); ctx.moveTo(-58, 36); ctx.lineTo(58, 36); ctx.stroke();
-  ctx.fillStyle = '#f3e6c8';
-  ctx.fillRect(-66, 29, 13, 11); ctx.fillRect(53, 29, 13, 11);
-
-  // vertical fin + rudder, cream flash, registration
-  ctx.fillStyle = '#a83a32';
-  ctx.beginPath();
-  ctx.moveTo(-8, 34); ctx.quadraticCurveTo(-10, -6, -2, -40);
-  ctx.quadraticCurveTo(3, -46, 8, -38); ctx.quadraticCurveTo(12, -4, 10, 34);
-  ctx.closePath(); ctx.fill();
-  ctx.fillStyle = '#f3e6c8';
-  ctx.beginPath();
-  ctx.moveTo(-3, 30); ctx.quadraticCurveTo(-4, -4, 0, -34); ctx.lineTo(5, -30);
-  ctx.quadraticCurveTo(6, 2, 6, 30); ctx.closePath(); ctx.fill();
-  ctx.strokeStyle = 'rgba(60,20,18,0.6)'; ctx.lineWidth = 1.4;
-  ctx.beginPath(); ctx.moveTo(7, -34); ctx.quadraticCurveTo(10, 0, 9, 32); ctx.stroke();
-  ctx.save();
-  ctx.translate(1.5, 12); ctx.rotate(Math.PI / 2);
-  ctx.fillStyle = '#7e2a25'; ctx.font = '800 8.5px Arial, sans-serif';
-  ctx.textAlign = 'center'; ctx.fillText('LL-07', 0, 3);
-  ctx.restore();
-
-  // main wing: tapered, dihedral, aileron + flap hinge lines, tips
-  const wingGrad = ctx.createLinearGradient(-205, 0, 205, 0);
-  wingGrad.addColorStop(0, '#7e2a25'); wingGrad.addColorStop(0.32, '#b23c33');
-  wingGrad.addColorStop(0.5, '#c94a3e'); wingGrad.addColorStop(0.68, '#b23c33'); wingGrad.addColorStop(1, '#7e2a25');
+  // main wing, ahead of the tail, slight dihedral, tapered tips
+  const wingGrad = ctx.createLinearGradient(-215, 0, 215, 0);
+  wingGrad.addColorStop(0, '#6e241f'); wingGrad.addColorStop(0.3, '#a8342c');
+  wingGrad.addColorStop(0.5, '#c94a3e'); wingGrad.addColorStop(0.7, '#a8342c'); wingGrad.addColorStop(1, '#6e241f');
   ctx.fillStyle = wingGrad;
+  ctx.strokeStyle = 'rgba(40,16,14,0.65)'; ctx.lineWidth = 1.8;
   ctx.beginPath();
-  ctx.moveTo(-208, -14); ctx.quadraticCurveTo(-120, -26, -42, -27);
-  ctx.lineTo(42, -27); ctx.quadraticCurveTo(120, -26, 208, -14);
-  ctx.lineTo(200, 2); ctx.quadraticCurveTo(110, -8, 40, -9);
-  ctx.lineTo(-40, -9); ctx.quadraticCurveTo(-110, -8, -200, 2);
-  ctx.closePath(); ctx.fill();
-  // leading-edge highlight
-  ctx.strokeStyle = 'rgba(255,214,170,0.75)'; ctx.lineWidth = 2.2;
+  ctx.moveTo(-214, -34); ctx.quadraticCurveTo(-120, -48, -40, -50);
+  ctx.lineTo(40, -50); ctx.quadraticCurveTo(120, -48, 214, -34);
+  ctx.lineTo(204, -16); ctx.quadraticCurveTo(110, -28, 38, -29);
+  ctx.lineTo(-38, -29); ctx.quadraticCurveTo(-110, -28, -204, -16);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+  // sunlit leading edge + hinge lines + ribs
+  ctx.strokeStyle = 'rgba(255,220,175,0.9)'; ctx.lineWidth = 2.6;
   ctx.beginPath();
-  ctx.moveTo(-206, -13); ctx.quadraticCurveTo(-120, -25, -42, -26);
-  ctx.lineTo(42, -26); ctx.quadraticCurveTo(120, -25, 206, -13); ctx.stroke();
-  // hinge lines + rib stitching
+  ctx.moveTo(-212, -33); ctx.quadraticCurveTo(-120, -47, -40, -49);
+  ctx.lineTo(40, -49); ctx.quadraticCurveTo(120, -47, 212, -33); ctx.stroke();
   ctx.strokeStyle = 'rgba(70,24,20,0.55)'; ctx.lineWidth = 1.5;
-  ctx.beginPath(); ctx.moveTo(-196, -4); ctx.quadraticCurveTo(-110, -13, -44, -14); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(196, -4); ctx.quadraticCurveTo(110, -13, 44, -14); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-200, -22); ctx.quadraticCurveTo(-110, -33, -42, -34); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(200, -22); ctx.quadraticCurveTo(110, -33, 42, -34); ctx.stroke();
   ctx.strokeStyle = 'rgba(70,24,20,0.3)'; ctx.lineWidth = 1;
   for (let i = 1; i <= 6; i++) {
-    const x = i * 27;
-    ctx.beginPath(); ctx.moveTo(-x, -24 + i * 1.1); ctx.lineTo(-x, -10 + i * 0.9); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(x, -24 + i * 1.1); ctx.lineTo(x, -10 + i * 0.9); ctx.stroke();
+    const x = i * 28;
+    ctx.beginPath(); ctx.moveTo(-x, -46 + i); ctx.lineTo(-x, -31 + i * 0.8); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x, -46 + i); ctx.lineTo(x, -31 + i * 0.8); ctx.stroke();
   }
   // cream tips + rescue crosses
   ctx.fillStyle = '#f3e6c8';
-  ctx.beginPath(); ctx.moveTo(-208, -14); ctx.lineTo(-172, -19); ctx.lineTo(-172, -5); ctx.lineTo(-200, 2); ctx.closePath(); ctx.fill();
-  ctx.beginPath(); ctx.moveTo(208, -14); ctx.lineTo(172, -19); ctx.lineTo(172, -5); ctx.lineTo(200, 2); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(-214, -34); ctx.lineTo(-176, -41); ctx.lineTo(-176, -25); ctx.lineTo(-204, -16); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(214, -34); ctx.lineTo(176, -41); ctx.lineTo(176, -25); ctx.lineTo(204, -16); ctx.closePath(); ctx.fill();
   ctx.fillStyle = '#c0392b';
   for (const sx of [-1, 1]) {
-    const x = sx * 189;
-    ctx.fillRect(x - 2.4, -16, 4.8, 13); ctx.fillRect(x - 6.5, -11.8, 13, 4.8);
+    const x = sx * 194;
+    ctx.fillRect(x - 2.4, -37, 4.8, 13); ctx.fillRect(x - 6.5, -32.8, 13, 4.8);
   }
-  // struts with jury struts
-  ctx.strokeStyle = '#54423a'; ctx.lineWidth = 4; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(-24, 30); ctx.lineTo(-112, -8); ctx.moveTo(24, 30); ctx.lineTo(112, -8); ctx.stroke();
+  // struts down to the fuselage
+  ctx.strokeStyle = '#4a382f'; ctx.lineWidth = 4.4; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(-20, 6); ctx.lineTo(-112, -27); ctx.moveTo(20, 6); ctx.lineTo(112, -27); ctx.stroke();
   ctx.lineWidth = 2.2;
-  ctx.beginPath(); ctx.moveTo(-68, 11); ctx.lineTo(-70, -12); ctx.moveTo(68, 11); ctx.lineTo(70, -12); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-66, -10); ctx.lineTo(-68, -32); ctx.moveTo(66, -10); ctx.lineTo(68, -32); ctx.stroke();
 
-  // fuselage: rounded, shaded, cheatline, panel lines, exhausts
-  const fus = ctx.createLinearGradient(-30, 0, 30, 0);
-  fus.addColorStop(0, '#c9a878'); fus.addColorStop(0.28, '#f7ecd2');
-  fus.addColorStop(0.55, '#efdcb6'); fus.addColorStop(1, '#a87f52');
+  // fuselage: wide at the tail (near), tapering to the cowling (far)
+  const fus = ctx.createLinearGradient(-34, 0, 34, 0);
+  fus.addColorStop(0, '#b98f5c'); fus.addColorStop(0.3, '#f7ecd2');
+  fus.addColorStop(0.55, '#efdcb6'); fus.addColorStop(1, '#96703f');
   ctx.fillStyle = fus;
+  ctx.strokeStyle = 'rgba(80,56,34,0.55)'; ctx.lineWidth = 1.8;
   ctx.beginPath();
-  ctx.moveTo(0, -58);
-  ctx.bezierCurveTo(25, -50, 32, -16, 29, 16);
-  ctx.bezierCurveTo(26, 42, 13, 52, 0, 52);
-  ctx.bezierCurveTo(-13, 52, -26, 42, -29, 16);
-  ctx.bezierCurveTo(-32, -16, -25, -50, 0, -58);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(110,80,50,0.45)'; ctx.lineWidth = 1.3;
-  ctx.beginPath(); ctx.ellipse(0, 22, 27, 9, 0, 0.15, Math.PI - 0.15); ctx.stroke();
-  ctx.beginPath(); ctx.ellipse(0, -2, 30, 10, 0, 0.15, Math.PI - 0.15); ctx.stroke();
-  // cheatline sweeping to the tail
+  ctx.moveTo(0, -88);
+  ctx.bezierCurveTo(17, -82, 24, -58, 27, -30);
+  ctx.bezierCurveTo(30, 2, 28, 34, 16, 56);
+  ctx.bezierCurveTo(9, 66, -9, 66, -16, 56);
+  ctx.bezierCurveTo(-28, 34, -30, 2, -27, -30);
+  ctx.bezierCurveTo(-24, -58, -17, -82, 0, -88);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+  // cowling + spinner at the far end
+  ctx.fillStyle = '#8c2f2a';
+  ctx.beginPath(); ctx.ellipse(0, -82, 15, 11, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = '#5e201c';
+  ctx.beginPath(); ctx.ellipse(0, -86, 6, 5, 0, 0, 7); ctx.fill();
+  // cabin roof and rear windows (we see the back of the cabin)
+  const glass = ctx.createLinearGradient(-16, -64, 16, -34);
+  glass.addColorStop(0, '#8fc0d8'); glass.addColorStop(0.5, '#2c4a63'); glass.addColorStop(1, '#142636');
+  ctx.fillStyle = glass;
+  ctx.beginPath();
+  ctx.moveTo(-17, -34); ctx.quadraticCurveTo(-18, -60, 0, -66);
+  ctx.quadraticCurveTo(18, -60, 17, -34); ctx.quadraticCurveTo(0, -28, -17, -34);
+  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#3a2e26'; ctx.lineWidth = 2.2; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(0, -65); ctx.lineTo(0, -31); ctx.stroke();
+  ctx.fillStyle = 'rgba(220,242,252,0.7)';
+  ctx.beginPath(); ctx.ellipse(-7, -54, 5.5, 8, -0.4, 0, 7); ctx.fill();
+  // side windows receding forward
+  ctx.fillStyle = '#24405a';
+  ctx.beginPath(); ctx.ellipse(-25, -22, 4.6, 8, 0.3, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(25, -22, 4.6, 8, -0.3, 0, 7); ctx.fill();
+  // cheatline converging toward the nose
   ctx.fillStyle = '#a83a32';
   ctx.beginPath();
-  ctx.moveTo(-29, 6); ctx.quadraticCurveTo(0, 13, 29, 6); ctx.lineTo(28, 16);
-  ctx.quadraticCurveTo(0, 23, -28, 16); ctx.closePath(); ctx.fill();
-  // cabin glass with frames and sky reflection
-  const glass = ctx.createLinearGradient(-18, -52, 18, -18);
-  glass.addColorStop(0, '#7fb2cc'); glass.addColorStop(0.45, '#2c4a63'); glass.addColorStop(1, '#16283a');
-  ctx.fillStyle = glass;
-  ctx.beginPath(); ctx.ellipse(0, -34, 18.5, 17, 0, 0, 7); ctx.fill();
-  ctx.strokeStyle = '#3a2e26'; ctx.lineWidth = 2.4;
-  ctx.beginPath(); ctx.ellipse(0, -34, 18.5, 17, 0, 0, 7); ctx.stroke();
-  ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(0, -51); ctx.lineTo(0, -17); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(-18, -36); ctx.quadraticCurveTo(0, -31, 18, -36); ctx.stroke();
-  ctx.fillStyle = 'rgba(210,238,250,0.65)';
-  ctx.beginPath(); ctx.ellipse(-7, -41, 6.5, 8, -0.45, 0, 7); ctx.fill();
-  // side windows
-  ctx.fillStyle = '#24405a';
-  ctx.beginPath(); ctx.ellipse(-24, -12, 5.5, 8, 0.25, 0, 7); ctx.fill();
-  ctx.beginPath(); ctx.ellipse(24, -12, 5.5, 8, -0.25, 0, 7); ctx.fill();
-  // exhaust stubs + heat shimmer hint
-  ctx.fillStyle = '#4a3a32';
-  ctx.fillRect(-30, 26, 7, 5); ctx.fillRect(23, 26, 7, 5);
-  // cargo door outline
+  ctx.moveTo(-28, 2); ctx.quadraticCurveTo(0, 9, 28, 2); ctx.lineTo(27, 13);
+  ctx.quadraticCurveTo(0, 20, -27, 13); ctx.closePath(); ctx.fill();
+  // panel rings + cargo door on the near fuselage
+  ctx.strokeStyle = 'rgba(110,80,50,0.45)'; ctx.lineWidth = 1.3;
+  ctx.beginPath(); ctx.ellipse(0, 30, 26, 8, 0, 0.15, Math.PI - 0.15); ctx.stroke();
   ctx.strokeStyle = 'rgba(110,80,50,0.6)'; ctx.lineWidth = 1.4;
-  ctx.strokeRect(-15, 26, 30, 20);
-  ctx.fillStyle = '#7e2a25'; ctx.fillRect(-2, 34, 4, 3);
+  ctx.strokeRect(-14, 34, 28, 19);
+  ctx.fillStyle = '#7e2a25'; ctx.fillRect(-2, 41, 4, 3);
+  // exhaust stubs
+  ctx.fillStyle = '#4a3a32';
+  ctx.fillRect(-29, 18, 7, 5); ctx.fillRect(22, 18, 7, 5);
 
-  // gear: legs, oleos, wheels with hubs, tailwheel
+  // gear legs, oleos, wheels with spats
   ctx.strokeStyle = '#453630'; ctx.lineWidth = 5;
-  ctx.beginPath(); ctx.moveTo(-17, 38); ctx.lineTo(-38, 62); ctx.moveTo(17, 38); ctx.lineTo(38, 62); ctx.stroke();
-  ctx.strokeStyle = '#8a929c'; ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.moveTo(-31, 54); ctx.lineTo(-38, 62); ctx.moveTo(31, 54); ctx.lineTo(38, 62); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-16, 30); ctx.lineTo(-38, 58); ctx.moveTo(16, 30); ctx.lineTo(38, 58); ctx.stroke();
+  ctx.strokeStyle = '#9aa2ac'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(-30, 49); ctx.lineTo(-38, 58); ctx.moveTo(30, 49); ctx.lineTo(38, 58); ctx.stroke();
   for (const sx of [-1, 1]) {
-    const x = sx * 40;
+    const x = sx * 41;
     ctx.fillStyle = '#1e2126';
-    ctx.beginPath(); ctx.ellipse(x, 68, 9, 13, 0, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(x, 65, 9.5, 13.5, 0, 0, 7); ctx.fill();
     ctx.fillStyle = '#c8ccd2';
-    ctx.beginPath(); ctx.ellipse(x, 68, 4, 6, 0, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(x, 65, 4.2, 6.2, 0, 0, 7); ctx.fill();
     ctx.fillStyle = '#a83a32';
-    ctx.beginPath(); ctx.ellipse(x, 68, 1.8, 2.8, 0, 0, 7); ctx.fill();
-    // spat fairing over the top of the wheel
+    ctx.beginPath(); ctx.ellipse(x, 65, 1.9, 2.9, 0, 0, 7); ctx.fill();
     ctx.fillStyle = '#e8d5ae';
-    ctx.beginPath(); ctx.ellipse(x, 58, 10, 6, 0, Math.PI, 0); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(x, 55, 10.5, 6, 0, Math.PI, 0); ctx.fill();
   }
-  ctx.fillStyle = '#1e2126';
-  ctx.beginPath(); ctx.ellipse(0, 55, 4, 6, 0, 0, 7); ctx.fill();
 
-  // nav lights + strobe + beacon
-  const blink = Math.sin(time * 6) > 0.55;
-  ctx.fillStyle = '#ff4a3d'; ctx.beginPath(); ctx.arc(-206, -7, 4.4, 0, 7); ctx.fill();
-  ctx.fillStyle = '#3dff7a'; ctx.beginPath(); ctx.arc(206, -7, 4.4, 0, 7); ctx.fill();
-  ctx.fillStyle = 'rgba(255,74,61,0.3)'; ctx.beginPath(); ctx.arc(-206, -7, 10, 0, 7); ctx.fill();
-  ctx.fillStyle = 'rgba(61,255,122,0.3)'; ctx.beginPath(); ctx.arc(206, -7, 10, 0, 7); ctx.fill();
-  if (blink) {
-    ctx.fillStyle = 'rgba(255,255,255,0.9)';
-    ctx.beginPath(); ctx.arc(0, -44, 5, 0, 7); ctx.fill();
+  // tailplane nearest the camera, elevator line, cream tips
+  const tailGrad = ctx.createLinearGradient(-72, 0, 72, 0);
+  tailGrad.addColorStop(0, '#6e241f'); tailGrad.addColorStop(0.5, '#b23c33'); tailGrad.addColorStop(1, '#6e241f');
+  ctx.fillStyle = tailGrad;
+  ctx.strokeStyle = 'rgba(40,16,14,0.6)'; ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(-74, 52); ctx.lineTo(-32, 42); ctx.lineTo(32, 42); ctx.lineTo(74, 52);
+  ctx.lineTo(64, 66); ctx.lineTo(-64, 66); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.strokeStyle = 'rgba(60,20,18,0.55)'; ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.moveTo(-64, 60); ctx.lineTo(64, 60); ctx.stroke();
+  ctx.fillStyle = '#f3e6c8';
+  ctx.fillRect(-74, 51, 14, 12); ctx.fillRect(60, 51, 14, 12);
+  // fin rising from the tail, cream flash, registration
+  ctx.fillStyle = '#a83a32';
+  ctx.strokeStyle = 'rgba(40,16,14,0.55)';
+  ctx.beginPath();
+  ctx.moveTo(-9, 58); ctx.quadraticCurveTo(-11, 12, -3, -22);
+  ctx.quadraticCurveTo(2, -30, 8, -20); ctx.quadraticCurveTo(13, 14, 11, 58);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#f3e6c8';
+  ctx.beginPath();
+  ctx.moveTo(-3, 54); ctx.quadraticCurveTo(-4, 14, 0, -16); ctx.lineTo(5, -12);
+  ctx.quadraticCurveTo(6, 18, 6, 54); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(60,20,18,0.6)'; ctx.lineWidth = 1.4;
+  ctx.beginPath(); ctx.moveTo(8, -16); ctx.quadraticCurveTo(11, 18, 10, 56); ctx.stroke();
+  ctx.save();
+  ctx.translate(1.5, 34); ctx.rotate(Math.PI / 2);
+  ctx.fillStyle = '#7e2a25'; ctx.font = '800 9px Arial, sans-serif';
+  ctx.textAlign = 'center'; ctx.fillText('LL-07', 0, 3);
+  ctx.restore();
+  // tailwheel
+  ctx.fillStyle = '#1e2126';
+  ctx.beginPath(); ctx.ellipse(0, 72, 4.4, 6.4, 0, 0, 7); ctx.fill();
+
+  // nav lights + strobe
+  ctx.fillStyle = 'rgba(255,74,61,0.32)'; ctx.beginPath(); ctx.arc(-212, -26, 11, 0, 7); ctx.fill();
+  ctx.fillStyle = 'rgba(61,255,122,0.32)'; ctx.beginPath(); ctx.arc(212, -26, 11, 0, 7); ctx.fill();
+  ctx.fillStyle = '#ff4a3d'; ctx.beginPath(); ctx.arc(-212, -26, 4.6, 0, 7); ctx.fill();
+  ctx.fillStyle = '#3dff7a'; ctx.beginPath(); ctx.arc(212, -26, 4.6, 0, 7); ctx.fill();
+  if (Math.sin(time * 6) > 0.55) {
     ctx.fillStyle = 'rgba(255,255,255,0.28)';
-    ctx.beginPath(); ctx.arc(0, -44, 13, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, -26, 14, 0, 7); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.95)';
+    ctx.beginPath(); ctx.arc(0, -26, 5, 0, 7); ctx.fill();
   }
   ctx.restore();
 }
@@ -745,22 +848,22 @@ export function drawCockpitFrame(ctx, w, h, state, time) {
   if (state.throttle > 0.04) {
     const px = w / 2, py = h * 0.54;
     ctx.save();
-    ctx.globalAlpha = 0.04 + state.throttle * 0.05;
+    ctx.globalAlpha = 0.02 + state.throttle * 0.03;
     ctx.fillStyle = '#20242a';
-    ctx.beginPath(); ctx.ellipse(px, py, 250, 238, 0, 0, 7); ctx.fill();
-    ctx.globalAlpha = 0.22;
-    ctx.strokeStyle = '#14171c'; ctx.lineWidth = 30;
+    ctx.beginPath(); ctx.ellipse(px, py, 215, 205, 0, 0, 7); ctx.fill();
+    ctx.globalAlpha = 0.13;
+    ctx.strokeStyle = '#14171c'; ctx.lineWidth = 20;
     const a0 = time * 22 % (Math.PI * 2);
     for (let i = 0; i < 3; i++) {
       ctx.beginPath();
-      ctx.arc(px, py, 232, a0 + i * 2.1, a0 + i * 2.1 + 0.85);
+      ctx.arc(px, py, 200, a0 + i * 2.1, a0 + i * 2.1 + 0.7);
       ctx.stroke();
     }
     ctx.restore();
-    ctx.fillStyle = '#8c2f2a';
-    ctx.beginPath(); ctx.ellipse(px, py, 17, 15, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = 'rgba(110,38,34,0.85)';
+    ctx.beginPath(); ctx.ellipse(px, py, 11, 10, 0, 0, 7); ctx.fill();
     ctx.fillStyle = 'rgba(255,220,190,0.7)';
-    ctx.beginPath(); ctx.ellipse(px - 5, py - 5, 6, 5, -0.5, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(px - 3, py - 3, 4, 3, -0.5, 0, 7); ctx.fill();
   }
 
   // glareshield + panel body with brushed-metal gradient
@@ -793,22 +896,29 @@ export function drawCockpitFrame(ctx, w, h, state, time) {
   };
   post(w * 0.045, h * 0.72, w * 0.19, -10, 30);
   post(w * 0.955, h * 0.72, w * 0.81, -10, 30);
-  post(w / 2, h * 0.7, w / 2, -10, 15);
+  // twin slim posts flank the centre: the target ring is never hidden
+  post(w * 0.405, h * 0.705, w * 0.435, -10, 11);
+  post(w * 0.595, h * 0.705, w * 0.565, -10, 11);
   // top frame
   ctx.fillStyle = '#1b212b';
   ctx.fillRect(0, 0, w, 16);
   ctx.fillStyle = '#9aa6b4';
   for (let x = 26; x < w; x += 52) { ctx.beginPath(); ctx.arc(x, 8, 2, 0, 7); ctx.fill(); }
 
-  // glass reflections: two soft diagonal sheens
+  // glass: only faint edge sheens near the posts, centre stays clear
   ctx.save();
-  ctx.globalAlpha = 0.035; ctx.fillStyle = '#eaf4ff';
-  ctx.beginPath();
-  ctx.moveTo(w * 0.22, 0); ctx.lineTo(w * 0.4, 0); ctx.lineTo(w * 0.24, h * 0.7); ctx.lineTo(w * 0.1, h * 0.7);
-  ctx.closePath(); ctx.fill();
-  ctx.beginPath();
-  ctx.moveTo(w * 0.62, 0); ctx.lineTo(w * 0.72, 0); ctx.lineTo(w * 0.58, h * 0.7); ctx.lineTo(w * 0.5, h * 0.7);
-  ctx.closePath(); ctx.fill();
+  const sheen = (x0, x1) => {
+    const g = ctx.createLinearGradient(x0, 0, x1, 0);
+    g.addColorStop(0, 'rgba(234,244,255,0)');
+    g.addColorStop(0.5, 'rgba(234,244,255,0.05)');
+    g.addColorStop(1, 'rgba(234,244,255,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(x0, 0); ctx.lineTo(x1, 0); ctx.lineTo(x1 - w * 0.05, h * 0.7); ctx.lineTo(x0 - w * 0.05, h * 0.7);
+    ctx.closePath(); ctx.fill();
+  };
+  sheen(w * 0.2, w * 0.3);
+  sheen(w * 0.72, w * 0.8);
   ctx.restore();
 
   // compass ball on the glareshield
@@ -868,8 +978,5 @@ export function drawCockpitFrame(ctx, w, h, state, time) {
   ctx.fillText('FULL', qx + 34, qy - 40);
   ctx.fillText('IDLE', qx + 34, qy + 24);
 
-  // placard
-  ctx.fillStyle = 'rgba(216,178,92,0.9)'; ctx.font = '700 10.5px Arial, sans-serif'; ctx.textAlign = 'left';
-  ctx.fillText('LL-07 · VALLEY RESCUE SERVICE', w * 0.155, h * 0.745);
   ctx.restore();
 }

@@ -30,13 +30,26 @@ export function terrainHeight(x, z) {
   let h = 40 + wall * wall * 880 + ridgeNoise(x, z) * (170 + wall * 720);
   h += smooth(6000, 15000, Math.abs(x)) * 520;           // the far ranges rise
   h += smooth(15000, 19000, z) * 500 + smooth(-1500, -5000, z) * 500;
-  // Flatten a shelf for every village and its strip.
+  // Flatten a shelf for every village and its strip, with a graded
+  // approach/departure corridor along the runway axis: a beginner who
+  // rotates and climbs straight ahead must not meet a mountainside
+  // (v3 playability fix — Emberfall's climb-out rose 640 m in 1.5 km).
   for (const v of VILLAGES) {
     const dx = x - v.x, dz = z - v.z;
     const d = Math.hypot(dx, dz);
     if (d < 950) {
       const shelf = villageShelf(v);
       h = h * smooth(420, 950, d) + shelf * (1 - smooth(420, 950, d));
+    }
+    const rx = Math.sin(v.runway), rz = Math.cos(v.runway);
+    const along = dx * rx + dz * rz;
+    const lateral = Math.abs(dx * rz - dz * rx);
+    if (Math.abs(along) < 2300 && lateral < 900) {
+      const shelf = villageShelf(v);
+      // corridor floor rises gently away from the strip (max +150 m)
+      const floor = shelf + smooth(500, 2300, Math.abs(along)) * 150;
+      const blend = (1 - smooth(300, 900, lateral)) * (1 - smooth(1700, 2300, Math.abs(along)));
+      if (h > floor) h = h * (1 - blend) + floor * blend;
     }
   }
   return h;
