@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>LAST LIGHT — The Pass Must Stay Open</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="stage">
+  <canvas id="game" width="1280" height="720" aria-label="LAST LIGHT mountain rescue flight game"></canvas>
+  <div id="touch" aria-hidden="true">
+    <div class="pad left">
+      <button data-k="left" aria-label="Bank left">◀</button>
+      <button data-k="right" aria-label="Bank right">▶</button>
+    </div>
+    <div class="pad right">
+      <button data-k="up" aria-label="Nose down">▼</button>
+      <button data-k="down" aria-label="Nose up">▲</button>
+      <button data-k="throttleUp" aria-label="Throttle up">THR+</button>
+      <button data-k="throttleDown" aria-label="Throttle down">THR−</button>
+    </div>
+  </div>
+</main>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
