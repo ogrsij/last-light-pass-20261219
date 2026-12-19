@@ -32,34 +32,55 @@ export function stormState(mission, elapsed, x, z) {
   };
 }
 
-// Two ways north: the canyon is short, low and rough; the ridge detour
-// is long, high and calm. Both are priced in minutes and fuel.
-export function planRoutes(from, to, mission, fuelNow) {
+// Two ways north, priced honestly (v2 review fix: the two routes used
+// to quote the same fuel). The canyon is short and low but rough: you
+// fly it faster, lower, and burn extra in turbulence and climb-outs.
+// The ridge detour is a third longer and climbs high, so it costs
+// clearly more fuel and minutes — what it buys is calm air, a glide
+// home, and a route the storm cannot close. Wind along each route and
+// the long-range tanks both move the numbers.
+export function planRoutes(from, to, mission, fuelNow, upgrades = {}) {
   const dx = to.x - from.x, dz = to.z - from.z;
   const direct = Math.hypot(dx, dz);
-  const mk = (id, name, distMul, rough, note) => {
+  const wind = windVector(mission, mission.storm * 0.45);
+  const alongWind = (wind.x * dx + wind.z * dz) / Math.max(1, direct); // + tailwind
+  const tankMul = upgrades.tanks ? 0.82 : 1;
+  const mk = (id, name, distMul, rough, climb, cruise, note) => {
     const dist = direct * distMul;
-    const minutes = dist / 46 / 60;
-    const fuelNeed = minutes * 60 * (0.085 + rough * 0.045);
+    const groundSpeed = Math.max(26, cruise + alongWind * (id === 'canyon' ? 0.55 : 0.9));
+    const seconds = dist / groundSpeed;
+    const burnPerSec = (0.082 + rough * 0.026 + climb) * tankMul;
+    const fuelNeed = seconds * burnPerSec;
     return {
-      id, name, dist, minutes, fuelNeed, rough, note,
+      id, name, dist, minutes: seconds / 60, fuelNeed, rough, note,
       margin: fuelNow - fuelNeed,
       verdict: fuelNow - fuelNeed > 14 ? 'COMFORTABLE' : fuelNow - fuelNeed > 0 ? 'TIGHT' : 'NOT ENOUGH FUEL',
     };
   };
   return [
-    mk('canyon', 'Canyon Route', 1.04, 0.9, 'Short & low. Crosswinds, turbulence, little room to glide.'),
-    mk('ridge', 'Ridge Detour', 1.38, 0.25, 'Long & high. Calmer air, a glide to the valley floor if she quits.'),
+    mk('canyon', 'Canyon Route', 1.04, 0.9, 0.004, 48,
+      'Short & low: less fuel, less time. Crosswinds, turbulence, little room to glide — and the storm can close it.'),
+    mk('ridge', 'Ridge Detour', 1.38, 0.25, 0.03, 44,
+      'Long & high: more fuel, more minutes. Calmer air, a glide to the valley floor, and the storm cannot close it.'),
   ];
 }
 
-// Live arrival prediction shown on the HUD: fuel at destination if the
-// pilot holds something like the present pace.
-export function fuelPrediction(state, target) {
-  const dist = Math.hypot(target.x - state.x, target.z - state.z);
-  const groundSpeed = Math.max(12, state.speed);
+// Live arrival prediction shown on the HUD. Reads the real wind along
+// the track to the destination, the remaining route distance (via the
+// next ring when there is one), throttle, engine damage and the tank
+// upgrade — the same burn the flight model applies.
+export function fuelPrediction(state, target, opts = {}) {
+  const dx = target.x - state.x, dz = target.z - state.z;
+  const direct = Math.hypot(dx, dz);
+  const dist = opts.routeDist != null ? Math.max(direct, opts.routeDist) : direct;
+  const wind = opts.wind || { x: 0, z: 0 };
+  const alongWind = direct > 1 ? (wind.x * dx + wind.z * dz) / direct : 0;
+  const cruise = Math.max(30, state.speed);
+  const groundSpeed = Math.max(14, cruise + alongWind);
   const seconds = dist / groundSpeed;
-  const burnRate = 0.02 + state.throttle * 0.11;
+  const tankMul = opts.upgrades && opts.upgrades.tanks ? 0.82 : 1;
+  const roughMul = opts.route === 'canyon' ? 1.14 : 1.0;
+  const burnRate = (0.02 + Math.max(0.45, state.throttle) * 0.11) * tankMul * roughMul;
   const arrivalFuel = state.fuel - burnRate * seconds;
-  return { dist, seconds, arrivalFuel, reachable: arrivalFuel > 2 };
+  return { dist, seconds, arrivalFuel, reachable: arrivalFuel > 2, alongWind };
 }

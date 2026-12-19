@@ -13,7 +13,9 @@ cd game && python3 -m http.server 8080
 # then open http://localhost:8080
 ```
 
-Controls: WASD / arrow keys pitch and bank, Shift/Ctrl throttle, Q/E rudder, Space brake, C camera, P pause. Touch pads appear on coarse pointers. Add `?demo=cover` for the autopilot attract mode.
+Controls: WASD / arrow keys pitch and bank (or drag with the mouse), Shift/Ctrl throttle, Q/E rudder, Space brake, C camera, P pause. Touch pads appear on coarse pointers.
+
+The canyon route is shorter and cheaper but rough — and the advancing storm really closes it, with severe turbulence and airframe wear if you insist. The ridge detour costs more fuel and minutes for calm air the storm cannot shut. Villages you supply stay lit; damage persists until you repair it in the workshop.
 
 ---
 

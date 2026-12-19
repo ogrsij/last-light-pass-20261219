@@ -82,8 +82,12 @@ export function stepFlight(s, input, env, dt) {
     if (s.verticalSpeed < 0) s.verticalSpeed = 0;
   }
 
-  // --- fuel: throttle and climb burn it, gliding sips it
-  const burn = (0.02 + s.throttle * AIRCRAFT.fuelBurnCruise) * (up.tanks ? 0.82 : 1);
+  // --- fuel: throttle and climb burn it, gliding sips it. The rough
+  // canyon route burns extra (constant power corrections); the calm
+  // ridge does not. env.burnMul carries that route difference.
+  const burn = (0.02 + s.throttle * AIRCRAFT.fuelBurnCruise)
+    * (up.tanks ? 0.82 : 1) * (env.burnMul || 1)
+    * (1 + Math.max(0, s.verticalSpeed) * 0.012);
   s.fuel = Math.max(0, s.fuel - burn * dt);
   return s;
 }

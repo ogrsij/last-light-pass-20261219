@@ -49,8 +49,16 @@ function gauge(ctx, cx, cy, r, frac, label, value, danger) {
   ctx.beginPath(); ctx.moveTo(cx, cy);
   ctx.lineTo(cx + Math.cos(a) * r * 0.78, cy + Math.sin(a) * r * 0.78); ctx.stroke();
   ctx.fillStyle = GOLD; ctx.beginPath(); ctx.arc(cx, cy, 4, 0, 7); ctx.fill();
-  text(ctx, label, cx, cy + r * 0.66, 9.5, 'rgba(243,230,200,0.85)', 'center', 700);
-  text(ctx, value, cx, cy + r * 0.2, 15, INK, 'center', 700);
+  // label at the top inside the bezel, value in its own window below
+  // the hub: the needle never crosses either (review fix).
+  ctx.fillStyle = 'rgba(10,14,20,0.85)';
+  ctx.beginPath(); ctx.roundRect(cx - r * 0.52, cy - r * 0.78, r * 1.04, r * 0.3, 4); ctx.fill();
+  text(ctx, label, cx, cy - r * 0.62, 9.5, 'rgba(243,230,200,0.92)', 'center', 700, 'Arial, sans-serif');
+  ctx.fillStyle = 'rgba(10,14,20,0.88)';
+  ctx.beginPath(); ctx.roundRect(cx - r * 0.42, cy + r * 0.3, r * 0.84, r * 0.42, 4); ctx.fill();
+  ctx.strokeStyle = 'rgba(216,178,92,0.45)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.roundRect(cx - r * 0.42, cy + r * 0.3, r * 0.84, r * 0.42, 4); ctx.stroke();
+  text(ctx, value, cx, cy + r * 0.52, 15, INK, 'center', 700, 'Arial, sans-serif');
   ctx.restore();
 }
 
@@ -71,7 +79,7 @@ function attitude(ctx, cx, cy, r, state) {
   ctx.moveTo(cx - r * 0.62, cy); ctx.lineTo(cx - r * 0.18, cy); ctx.lineTo(cx, cy + r * 0.14);
   ctx.lineTo(cx + r * 0.18, cy); ctx.lineTo(cx + r * 0.62, cy);
   ctx.stroke();
-  text(ctx, 'ATTITUDE', cx, cy + r + 13, 10.5, 'rgba(243,230,200,0.8)', 'center', 700);
+  text(ctx, 'ATTITUDE', cx, cy + r + 13, 10.5, 'rgba(243,230,200,0.8)', 'center', 700, 'Arial, sans-serif');
   ctx.restore();
 }
 
@@ -120,8 +128,8 @@ export function drawHud(ctx, view) {
   gauge(ctx, 216, by + 22, 52, clamp(state.alt / 2600, 0, 1), 'ALTITUDE M', String(Math.round(state.alt)), false);
   attitude(ctx, 336, by + 22, 50, state);
   gauge(ctx, 452, by + 22, 52, clamp((state.verticalSpeed + 12) / 24, 0, 1), 'CLIMB M/S', state.verticalSpeed.toFixed(1), state.verticalSpeed < -6);
-  text(ctx, `AGL ${agl} m`, 96, by + 96, 13, '#cfe0d8', 'center', 600);
-  text(ctx, `THR ${Math.round(state.throttle * 100)}%`, 216, by + 96, 13, '#cfe0d8', 'center', 600);
+  text(ctx, `AGL ${agl} m`, 96, by + 96, 13, '#cfe0d8', 'center', 600, 'Arial, sans-serif');
+  text(ctx, `THR ${Math.round(state.throttle * 100)}%`, 216, by + 96, 13, '#cfe0d8', 'center', 600, 'Arial, sans-serif');
   text(ctx, state.stalled ? 'STALL!' : `${state.gForce.toFixed(1)} G`, 452, by + 96, 13, state.stalled ? '#ff6a55' : '#cfe0d8', 'center', 700);
 
   // bottom-right: fuel, prediction, damage
@@ -157,7 +165,7 @@ export function drawHud(ctx, view) {
   else if (state.fuel < 12) warnings.push('LOW FUEL');
   if (storm.canyonClosed) warnings.push('CANYON ROUTE CLOSED');
   warnings.slice(0, 2).forEach((msg, i) => {
-    const y = 118 + i * 34;
+    const y = 192 + i * 34;
     panel(ctx, w / 2 - 210, y - 15, 420, 30, 8);
     text(ctx, msg, w / 2, y, 15.5, '#ffb09a', 'center', 800);
   });
@@ -204,19 +212,44 @@ export function drawMinimap(ctx, view, x, y, size) {
     ctx.fillStyle = v.id === target.id ? '#ffd76a' : v.id === from.id ? '#f3e6c8' : 'rgba(243,230,200,0.55)';
     ctx.beginPath(); ctx.arc(px(v.x), pz(v.z), v.id === target.id ? 5 : 3.4, 0, 7); ctx.fill();
   }
-  const labelSide = (wx) => px(wx) > x + size - 86 ? ['right', -9] : ['left', 9];
-  const [tAlign, tOff] = labelSide(target.x);
-  const [fAlign, fOff] = labelSide(from.x);
-  text(ctx, target.name, px(target.x) + tOff, pz(target.z), 12, GOLD, tAlign, 700);
-  text(ctx, from.name, px(from.x) + fOff, pz(from.z), 12, INK, fAlign, 600);
+  // Labels carry a dark halo and sit clear of the route lines: the
+  // destination above its dot, the departure below its dot, flipped
+  // inward near the frame edge (review fix: Brinewatch / Cinder Pass).
+  const halo = (str, lx, ly, color, align) => {
+    ctx.save();
+    ctx.font = '700 12px Arial, sans-serif';
+    const tw = ctx.measureText(str).width;
+    const bx = align === 'right' ? lx - tw - 5 : align === 'center' ? lx - tw / 2 - 5 : lx - 5;
+    ctx.fillStyle = 'rgba(10,14,20,0.72)';
+    ctx.beginPath(); ctx.roundRect(bx, ly - 9, tw + 10, 18, 5); ctx.fill();
+    ctx.restore();
+    text(ctx, str, lx, ly, 12, color, align, 700, 'Arial, sans-serif');
+  };
+  const clampLabelX = (lx, str) => {
+    ctx.save(); ctx.font = '700 12px Arial, sans-serif';
+    const tw = ctx.measureText(str).width; ctx.restore();
+    return clamp(lx, x + tw / 2 + 8, x + size - tw / 2 - 8);
+  };
+  halo(target.name, clampLabelX(px(target.x), target.name), clamp(pz(target.z) - 16, y + 34, y + size - 14), GOLD, 'center');
+  halo(from.name, clampLabelX(px(from.x), from.name), clamp(pz(from.z) + 17, y + 34, y + size - 14), INK, 'center');
+  if (size > 260) {
+    halo('CANYON', px(midCanyon.x) - 34, pz(midCanyon.z) + 15, 'rgba(255,215,106,0.95)', 'center');
+    halo('RIDGE', px(midRidge.x) + 30, pz(midRidge.z) - 15, 'rgba(143,208,201,0.95)', 'center');
+  }
   // aeroplane
   ctx.save();
   ctx.translate(px(state.x), pz(state.z));
   ctx.rotate(state.heading);
   ctx.fillStyle = '#fff';
-  ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(6, 7); ctx.lineTo(0, 3); ctx.lineTo(-6, 7); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(10,14,20,0.9)'; ctx.lineWidth = 1.8;
+  ctx.beginPath(); ctx.moveTo(0, -10); ctx.lineTo(7, 8); ctx.lineTo(0, 3.5); ctx.lineTo(-7, 8); ctx.closePath(); ctx.fill(); ctx.stroke();
   ctx.restore();
   ctx.restore();
-  text(ctx, 'STORM', x + 12, y + 16, 11, 'rgba(220,226,240,0.9)', 'left', 800);
-  text(ctx, 'N ↑', x + size - 26, y + 16, 12, GOLD, 'center', 800);
+  ctx.save();
+  ctx.fillStyle = 'rgba(10,14,20,0.72)';
+  ctx.beginPath(); ctx.roundRect(x + 7, y + 6, 58, 19, 5); ctx.fill();
+  ctx.beginPath(); ctx.roundRect(x + size - 44, y + 6, 37, 19, 5); ctx.fill();
+  ctx.restore();
+  text(ctx, 'STORM', x + 13, y + 16, 11, 'rgba(220,226,240,0.95)', 'left', 800, 'Arial, sans-serif');
+  text(ctx, 'N ↑', x + size - 25, y + 16, 12, GOLD, 'center', 800, 'Arial, sans-serif');
 }

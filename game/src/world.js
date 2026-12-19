@@ -27,8 +27,8 @@ function ridgeNoise(x, z) {
 export function terrainHeight(x, z) {
   const dValley = Math.abs(x - valleyCentre(z));
   const wall = smooth(900, 4200, dValley);              // 0 on the floor, 1 on the walls
-  let h = 40 + wall * wall * 1500 + ridgeNoise(x, z) * (180 + wall * 1250);
-  h += smooth(6000, 15000, Math.abs(x)) * 700;           // the far ranges rise
+  let h = 40 + wall * wall * 880 + ridgeNoise(x, z) * (170 + wall * 720);
+  h += smooth(6000, 15000, Math.abs(x)) * 520;           // the far ranges rise
   h += smooth(15000, 19000, z) * 500 + smooth(-1500, -5000, z) * 500;
   // Flatten a shelf for every village and its strip.
   for (const v of VILLAGES) {
@@ -48,7 +48,7 @@ export function villageShelf(v) {
     // Sample the raw valley height at the village, rounded to a shelf.
     const dValley = Math.abs(v.x - valleyCentre(v.z));
     const wall = smooth(900, 4200, dValley);
-    const raw = 40 + wall * wall * 1500 + ridgeNoise(v.x, v.z) * (180 + wall * 1250);
+    const raw = 40 + wall * wall * 880 + ridgeNoise(v.x, v.z) * (170 + wall * 720);
     shelfCache.set(v.id, Math.round(raw / 10) * 10);
   }
   return shelfCache.get(v.id);

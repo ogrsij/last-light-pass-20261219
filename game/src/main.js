@@ -33,6 +33,14 @@ function saveCareer() { try { localStorage.setItem(CAREER_KEY, JSON.stringify(ca
 // Persistent airframe: damage carries between sorties until repaired.
 let airframeDamage = { engine: 0, wing: 0, gear: 0, tail: 0 };
 const damageTotal = (d) => (d.engine + d.wing + d.gear + d.tail) / 4;
+// Village rescue state: deliveries you have made keep a village lit
+// and supplied; a village never reached is still waiting in the dark.
+function villageStatus(v) {
+  const n = career.supplied[v.id] || 0;
+  if (n >= 3) return `${v.name}: well supplied (${n} deliveries) — lights steady`;
+  if (n >= 1) return `${v.name}: supplied ${n}× — holding on`;
+  return `${v.name}: still waiting — no delivery yet`;
+}
 
 // ---------------------------------------------------------------- state
 let screen = 'menu';           // menu | route | fly | debrief
@@ -49,8 +57,9 @@ let paused = false;
 let buttons = [];
 let keys = {};
 let touchInput = {};
-let demoMode = null;
 let menuClock = 0;
+// Mouse steering: drag in flight to bank and pitch (touch pads too).
+let dragSteer = null;
 
 // Idle backdrop state for menu / route / debrief screens.
 const backdrop = newFlightState({ x: -900, z: -1600, alt: 980 }, 0.45);
@@ -83,7 +92,8 @@ function setupSortie(m, route) {
   sortie = {
     elapsed: 0, airborne: false, touchdown: null, rollout: 0,
     ringsHit: 0, path: [], pathTimer: 0, message: '', messageT: 0,
-    searched: false, finished: false,
+    searched: false, finished: false, canyonWarned: false, divertedByStorm: false, maxAgl: 0,
+    ringEvents: [],
   };
   cameraMode = 'chase'; paused = false;
   screen = 'fly';
@@ -123,7 +133,17 @@ canvas.addEventListener('pointerdown', (e) => {
   for (const b of buttons) {
     if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h && !b.disabled) { b.action(); return; }
   }
+  if (screen === 'fly' && !paused) dragSteer = { x0: x, y0: y, roll: 0, pitch: 0 };
 });
+canvas.addEventListener('pointermove', (e) => {
+  if (!dragSteer) return;
+  const rect = canvas.getBoundingClientRect();
+  const x = (e.clientX - rect.left) / rect.width * W;
+  const y = (e.clientY - rect.top) / rect.height * H;
+  dragSteer.roll = clamp((x - dragSteer.x0) / 190, -1, 1);
+  dragSteer.pitch = clamp((dragSteer.y0 - y) / 170, -1, 1);
+});
+addEventListener('pointerup', () => { dragSteer = null; });
 
 function handleKey(code) {
   if (screen === 'menu') {
@@ -148,32 +168,16 @@ function handleKey(code) {
 
 function readInput() {
   const k = (c) => keys[c] ? 1 : 0;
+  const drag = dragSteer || { roll: 0, pitch: 0 };
   return {
-    pitch: (k('ArrowUp') || k('KeyW') || touchInput.down ? 1 : 0) - (k('ArrowDown') || k('KeyS') || touchInput.up ? 1 : 0),
-    roll: (k('ArrowRight') || k('KeyD') || touchInput.right ? 1 : 0) - (k('ArrowLeft') || k('KeyA') || touchInput.left ? 1 : 0),
+    pitch: clamp((k('ArrowUp') || k('KeyW') || touchInput.down ? 1 : 0)
+      - (k('ArrowDown') || k('KeyS') || touchInput.up ? 1 : 0) + drag.pitch, -1, 1),
+    roll: clamp((k('ArrowRight') || k('KeyD') || touchInput.right ? 1 : 0)
+      - (k('ArrowLeft') || k('KeyA') || touchInput.left ? 1 : 0) + drag.roll, -1, 1),
     yaw: k('KeyE') - k('KeyQ'),
     throttle: (k('ShiftLeft') || k('ShiftRight') || k('KeyR') || touchInput.throttleUp ? 1 : 0)
       - (k('ControlLeft') || k('KeyF') || touchInput.throttleDown ? 1 : 0),
     brake: !!keys['Space'],
-  };
-}
-
-// Autopilot for the attract/demo mode and for gentle flight assist in
-// demo screenshots: steers to the next ring or the destination strip.
-function autopilotInput() {
-  const target = rings.find((r) => !r.done) || villageById(mission.to);
-  const wantAlt = rings.find((r) => !r.done)
-    ? target.alt
-    : villageShelf(villageById(mission.to)) + clamp(Math.hypot(target.x - state.x, target.z - state.z) * 0.16, 60, 620);
-  const bearing = Math.atan2(target.x - state.x, target.z - state.z);
-  let rel = Math.atan2(Math.sin(bearing - state.heading), Math.cos(bearing - state.heading));
-  const altErr = wantAlt - state.alt;
-  return {
-    pitch: clamp(altErr / 260, -0.8, 0.8) - state.pitch * 1.4,
-    roll: clamp(rel * 1.15 - state.roll * 0.85, -1, 1),
-    yaw: clamp(rel * 0.4, -0.5, 0.5),
-    throttle: state.speed < 42 ? 0.8 : state.speed > 50 ? -0.5 : 0,
-    brake: false,
   };
 }
 
@@ -234,12 +238,29 @@ function updateFlight(dt) {
   const storm = stormState(mission, sortie.elapsed, state.x, state.z);
   const wind = windVector(mission, storm.stormT);
   const groundAlt = terrainHeight(state.x, state.z);
-  const input = demoMode ? autopilotInput() : readInput();
+  const input = readInput();
+
+  // Route character is real: the canyon is rough and burns extra, the
+  // ridge is calm. When the storm closes the canyon, staying in it
+  // means severe turbulence, airframe wear and a forced diversion
+  // decision — not just a warning label (v2 review).
+  const inCanyon = routeChoice === 'canyon' && sortie.airborne;
+  const canyonShut = inCanyon && storm.canyonClosed;
+  if (canyonShut && !sortie.canyonWarned) {
+    sortie.canyonWarned = true; sortie.divertedByStorm = true;
+    sortie.message = 'The storm has shut the canyon — climb east to the ridge or turn back!';
+    sortie.messageT = 6; chime(440);
+  }
+  const routeTurb = routeChoice === 'canyon' ? 1.45 : 0.55;
+  const turbulence = storm.turbulence * routeTurb + (canyonShut ? 0.55 : 0);
 
   const wasAirborne = sortie.airborne;
   const prevSink = state.verticalSpeed;
   stepFlight(state, input, {
-    windX: wind.x, windZ: wind.z, turbulence: storm.turbulence,
+    windX: wind.x * (routeChoice === 'canyon' ? 1.25 : 0.85),
+    windZ: wind.z * (routeChoice === 'canyon' ? 1.25 : 0.85),
+    turbulence,
+    burnMul: routeChoice === 'canyon' ? 1.14 : 1.0,
     groundAlt: groundAlt + 1.5, upgrades: career.upgrades,
   }, dt);
 
@@ -259,6 +280,7 @@ function updateFlight(dt) {
     const d = Math.hypot(ring.x - state.x, ring.z - state.z, ring.alt - state.alt);
     if (d < ring.r) {
       ring.done = true; sortie.ringsHit++;
+      sortie.ringEvents.push({ x: ring.x, z: ring.z, alt: ring.alt, t: sortie.elapsed });
       const next = rings.find((r) => !r.done);
       rings.forEach((r) => { r.next = r === next; });
       sortie.message = `Ring threaded (${sortie.ringsHit}/${rings.length}) — bonus secured.`;
@@ -277,7 +299,11 @@ function updateFlight(dt) {
     }
   }
 
-  // storm and overspeed wear
+  // storm and overspeed wear — worse if you insist on the closed canyon
+  if (canyonShut) {
+    state.damage.wing = clamp(state.damage.wing + dt * 0.008, 0, 1);
+    state.damage.tail = clamp(state.damage.tail + dt * 0.006, 0, 1);
+  }
   if (storm.exposure > 0.7 && sortie.airborne) {
     state.damage.wing = clamp(state.damage.wing + dt * 0.004, 0, 1);
     state.damage.tail = clamp(state.damage.tail + dt * 0.003, 0, 1);
@@ -288,14 +314,20 @@ function updateFlight(dt) {
   sortie.pathTimer += dt;
   if (sortie.pathTimer > 0.6) {
     sortie.pathTimer = 0;
-    sortie.path.push({ x: state.x, z: state.z, alt: state.alt });
+    sortie.path.push({
+      x: state.x, z: state.z, alt: state.alt,
+      speed: state.speed, fuel: state.fuel, t: sortie.elapsed,
+    });
     if (sortie.path.length > 900) sortie.path.shift();
   }
   if (sortie.messageT > 0) sortie.messageT -= dt;
 
-  // touchdown / crash judgement
+  // Touchdown / crash judgement. Only once she has genuinely climbed
+  // away (AGL > 30 m): brushing rising ground during the take-off
+  // climb is a scare, not a wreck (v2 fix).
   const agl = state.alt - groundAlt;
-  if (wasAirborne && !state.onGround && agl <= 2.2 && state.verticalSpeed <= 0.5) {
+  if (sortie.airborne) sortie.maxAgl = Math.max(sortie.maxAgl, agl);
+  if (wasAirborne && !state.onGround && sortie.maxAgl > 30 && agl <= 2.2 && state.verticalSpeed <= 0.5) {
     judgeTouchdown(prevSink, groundAlt);
   }
 
@@ -354,6 +386,7 @@ function judgeTouchdown(sink, groundAlt) {
   sortie.touchdown = {
     outcome, landing, sink, speed: state.speed, lateral: frame.lateral,
     stripName: nearest ? nearest.name : 'open ground',
+    pitchDeg, rollDeg, x: state.x, z: state.z,
     cause: state.stalled ? 'stall' : !onStrip ? 'terrain' : 'hard-landing',
   };
   sortie.message = outcome === 'crashed' ? 'She\'s down hard…' : `Touchdown at ${sortie.touchdown.stripName}. Roll her out.`;
@@ -376,6 +409,9 @@ function finishSortie(outcome) {
     damageTotal: damageTotal(state.damage),
     elapsed: sortie.elapsed,
     path: sortie.path,
+    ringEvents: sortie.ringEvents,
+    route: routeChoice,
+    divertedByStorm: sortie.divertedByStorm,
     touchdown: td,
   };
   const debrief = debriefSortie(res);
@@ -426,9 +462,9 @@ function drawBackdrop(dt) {
   drawScene(ctx, {
     w: W, h: H, state: backdrop, mission: m, mode: 'chase',
     storm: stormState(m, 120, backdrop.x, backdrop.z),
-    rings: [], target: villageById(m.to), beacon: null, time: menuClock,
+    rings: [], target: villageById(m.to), beacon: null, time: menuClock, supplied: career.supplied,
   });
-  ctx.fillStyle = 'rgba(10,14,20,0.42)';
+  ctx.fillStyle = 'rgba(10,14,20,0.55)';
   ctx.fillRect(0, 0, W, H);
 }
 
@@ -467,7 +503,8 @@ function drawMenu(dt) {
   wrapText(m.brief, 744, 262, 448, 17, '#e6ddc6', 24);
   text(ctx, `Skill: ${m.skill}`, 744, 340, 15.5, GOLD, 'left', 600);
   text(ctx, `Wind ${m.windFrom}° / ${Math.round(m.wind * 1.94)} kt   ·   Fuel ${m.fuel}%   ·   Reward ${m.reward} cr`, 744, 366, 15.5, INK, 'left', 600);
-  if (m.timeLimit) text(ctx, `Time limit ${Math.floor(m.timeLimit / 60)}:${String(m.timeLimit % 60).padStart(2, '0')}`, 744, 414, 15.5, '#ff8a75', 'left', 700);
+  text(ctx, (career.supplied[m.to] ? `${villageById(m.to).name}: supplied ${career.supplied[m.to]}×` : `${villageById(m.to).name}: still waiting`), 744, 392, 15, '#8fb996', 'left', 600);
+  if (m.timeLimit) text(ctx, `Time limit ${Math.floor(m.timeLimit / 60)}:${String(m.timeLimit % 60).padStart(2, '0')}`, 744, 416, 15.5, '#ff8a75', 'left', 700);
   button(908, 394, 280, 42, selected < career.unlocked ? 'PLAN THE ROUTE  →' : 'LOCKED', () => { mission = m; screen = 'route'; },
     { primary: true, disabled: selected >= career.unlocked });
 
@@ -509,29 +546,31 @@ function drawRoute(dt) {
   buttons = [];
   drawBackdrop(dt);
   const from = villageById(mission.from), to = villageById(mission.to);
-  text(ctx, `${mission.name.toUpperCase()} — CHOOSE YOUR ROUTE`, 64, 66, 36, INK, 'left', 800);
-  text(ctx, `${from.name} → ${to.name}  ·  ${mission.cargo}  ·  fuel aboard ${mission.fuel}%`, 66, 104, 18, '#d8e2da', 'left', 600);
+  panel(ctx, 48, 34, 860, 86);
+  text(ctx, `${mission.name.toUpperCase()} — CHOOSE YOUR ROUTE`, 72, 66, 34, INK, 'left', 800);
+  text(ctx, `${from.name} → ${to.name}  ·  ${mission.cargo}  ·  fuel aboard ${mission.fuel}%  ·  ${villageStatus(to)}`, 74, 100, 16, '#d8e2da', 'left', 600);
 
   const storm = stormState(mission, 0, from.x, from.z);
   drawMinimap(ctx, {
     state: { x: from.x, z: from.z, heading: from.runway },
     mission, target: to, from, storm, route: routeChoice, villages: VILLAGES,
   }, 64, 140, 470);
-  wrapText('The storm wall eats eastward all sortie. When it reaches the canyon, that route closes.',
-    64, 632, 462, 15.5, '#e6ddc6', 22);
+  panel(ctx, 64, 620, 470, 40);
+  text(ctx, 'The storm eats eastward — when it reaches the canyon, that route closes.',
+    80, 640, 14.5, '#e6ddc6', 'left', 600);
 
-  const routes = planRoutes(from, to, mission, mission.fuel);
+  const routes = planRoutes(from, to, mission, mission.fuel, career.upgrades);
   routes.forEach((r, i) => {
     const y = 140 + i * 216;
     panel(ctx, 574, y, 642, 196);
     text(ctx, `${i + 1}. ${r.name.toUpperCase()}`, 606, y + 38, 25, i === 0 ? '#ffd76a' : '#8fd0c9', 'left', 800);
-    text(ctx, r.note, 606, y + 72, 16.5, '#e6ddc6', 'left', 500);
+    wrapText(r.note, 606, y + 70, 560, 15.5, '#e6ddc6', 21);
     text(ctx, `${(r.dist / 1000).toFixed(1)} km   ·   ~${r.minutes.toFixed(1)} min   ·   fuel needed ${Math.round(r.fuelNeed)}%`,
       606, y + 108, 17, INK, 'left', 700);
     const verdictColor = r.verdict === 'COMFORTABLE' ? '#8fb996' : r.verdict === 'TIGHT' ? '#e8b07d' : '#ff8a75';
     text(ctx, `${r.verdict} — arrival margin ${Math.round(r.margin)}%`, 606, y + 140, 17, verdictColor, 'left', 800);
-    text(ctx, i === 0 ? 'Turbulence & crosswind; closes when the storm arrives.' : 'Calmer air and a glide home; burns more fuel.',
-      606, y + 168, 15, '#cfe0d8', 'left', 500);
+    text(ctx, i === 0 ? 'Rough air ×1.45 · fuel burn +14% · storm can shut it' : 'Calm air ×0.55 · normal burn · storm cannot shut it',
+      606, y + 168, 15, '#cfe0d8', 'left', 600);
     button(1010, y + 118, 174, 52, 'FLY IT  →', () => setupSortie(mission, r.id), { primary: true });
   });
   panel(ctx, 574, 580, 642, 84);
@@ -539,7 +578,7 @@ function drawRoute(dt) {
   text(ctx, `Airframe damage carried in: ${dmg}%${dmg > 0 ? ' — repair in the workshop before you fly, or accept her as she is.' : ' — she is sound.'}`,
     606, 610, 16, dmg > 25 ? '#ff8a75' : INK, 'left', 600);
   text(ctx, 'Keys 1 / 2 choose a route · Esc back to sorties', 606, 640, 15, '#cfe0d8', 'left', 500);
-  button(64, 664, 180, 42, '← SORTIES', () => { screen = 'menu'; });
+  button(64, 668, 180, 40, '← SORTIES', () => { screen = 'menu'; });
 }
 
 function drawFly(dt) {
@@ -550,24 +589,30 @@ function drawFly(dt) {
   const wind = windVector(mission, storm.stormT);
   drawScene(ctx, {
     w: W, h: H, state, mission, mode: cameraMode, storm,
-    rings, target: to, beacon, time: sortie.elapsed,
+    rings, target: to, beacon, time: sortie.elapsed, supplied: career.supplied,
   });
+  const nextRing = rings.find((r) => !r.done);
+  const routeDist = nextRing
+    ? Math.hypot(nextRing.x - state.x, nextRing.z - state.z)
+      + Math.hypot(to.x - nextRing.x, to.z - nextRing.z)
+    : null;
   drawHud(ctx, {
     w: W, h: H, state, mission, target: to, storm, wind, mode: cameraMode,
-    prediction: fuelPrediction(state, to),
+    prediction: fuelPrediction(state, to, { wind, route: routeChoice, upgrades: career.upgrades, routeDist }),
     objective: objectiveText(), groundAlt: terrainHeight(state.x, state.z),
   });
   drawMinimap(ctx, { state, mission, target: to, from, storm, route: routeChoice, villages: VILLAGES },
     W - 216, 96, 198);
   if (mission.timeLimit) {
     const left = Math.max(0, mission.timeLimit - sortie.elapsed);
-    panel(ctx, W / 2 - 92, 128, 184, 40);
+    panel(ctx, 18, 92, 150, 40);
     text(ctx, `⏱ ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`,
-      W / 2, 148, 21, left < 60 ? '#ff8a75' : INK, 'center', 800);
+      93, 112, 21, left < 60 ? '#ff8a75' : INK, 'center', 800, 'Arial, sans-serif');
   }
   if (sortie.messageT > 0 && sortie.message) {
-    panel(ctx, W / 2 - 330, H - 252, 660, 42);
-    text(ctx, sortie.message, W / 2, H - 231, 17, INK, 'center', 700);
+    // Message band sits high, clear of the aeroplane and the ring.
+    panel(ctx, W / 2 - 360, 128, 720, 40);
+    text(ctx, sortie.message, W / 2, 148, 16.5, INK, 'center', 700);
   }
   if (paused) {
     ctx.fillStyle = 'rgba(8,11,16,0.62)'; ctx.fillRect(0, 0, W, H);
@@ -591,7 +636,7 @@ function drawDebrief(dt) {
     166, 142, 17, '#cfe0d8', 'left', 600);
   let y = 182;
   for (const line of d.lines) y = wrapText(line, 166, y, 560, 18, '#e6ddc6', 26) + 30;
-  text(ctx, `Next time: ${d.advice}`, 166, y + 6, 16.5, GOLD, 'left', 600);
+  wrapText(`Next time: ${d.advice}`, 166, y + 6, 560, 16.5, GOLD, 23);
 
   if (r.landing) {
     text(ctx, `LANDING — ${r.landing.label}  (${r.landing.score}/100)`, 166, 330, 20, INK, 'left', 800);
@@ -599,7 +644,7 @@ function drawDebrief(dt) {
       ['Touchdown speed', `${Math.round(r.touchdown.speed * 3.6)} km/h`, r.landing.parts.speed],
       ['Sink rate', `${Math.abs(r.touchdown.sink).toFixed(1)} m/s`, r.landing.parts.sink],
       ['Centreline', `${Math.round(r.touchdown.lateral)} m off`, r.landing.parts.centreline],
-      ['Attitude', r.touchdown.stripName, r.landing.parts.attitude],
+      ['Attitude', `pitch ${r.touchdown.pitchDeg >= 0 ? '+' : ''}${r.touchdown.pitchDeg.toFixed(0)}° · bank ${Math.abs(r.touchdown.rollDeg).toFixed(0)}°`, r.landing.parts.attitude],
     ];
     rows.forEach(([label, value, score], i) => {
       const ry = 366 + i * 44;
@@ -616,30 +661,83 @@ function drawDebrief(dt) {
     text(ctx, 'No landing to grade — the valley kept her.', 166, 330, 18, '#ff8a75', 'left', 700);
   }
   text(ctx, `Fuel remaining ${Math.round(r.fuelLeft)}%   ·   Rings ${r.ringsHit}/${r.ringsTotal}   ·   Damage ${Math.round(r.damageTotal * 100)}%`,
-    166, 562, 17, INK, 'left', 700);
-  if (r.medals.length) text(ctx, `🏅 ${r.medals.join('   ·   ')}`, 166, 596, 17, GOLD, 'left', 800);
+    166, 548, 17, INK, 'left', 700);
+  text(ctx, villageStatus(villageById(mission.to)), 166, 574, 15, '#8fb996', 'left', 600);
+  if (r.medals.length) text(ctx, `🏅 ${r.medals.join('   ·   ')}`, 166, 600, 16, GOLD, 'left', 800);
 
-  // flight path graph
+  // Flight recorder: map track (labels clamped inside the frame),
+  // ring gates, touchdown point, then altitude / speed / fuel traces.
   panel(ctx, 760, 182, 356, 330);
-  text(ctx, 'FLIGHT RECORDER', 784, 210, 15, GOLD, 'left', 800);
+  text(ctx, 'FLIGHT RECORDER', 784, 206, 15, GOLD, 'left', 800, 'Arial, sans-serif');
+  text(ctx, r.route === 'ridge' ? 'RIDGE DETOUR' : 'CANYON ROUTE', 1092, 206, 11.5,
+    r.route === 'ridge' ? '#8fd0c9' : '#ffd76a', 'right', 800, 'Arial, sans-serif');
   const from = villageById(mission.from), to = villageById(mission.to);
-  const gx = (wx) => 784 + (wx + 5200) / 11000 * 308;
-  const gz = (wz) => 486 - wz / 15500 * 252;
+  const xs = [from.x, to.x, ...r.path.map((pt) => pt.x)];
+  const zs = [from.z, to.z, ...r.path.map((pt) => pt.z)];
+  const minX = Math.min(...xs) - 700, maxX = Math.max(...xs) + 700;
+  const minZ = Math.min(...zs) - 700, maxZ = Math.max(...zs) + 700;
+  const gx = (wx) => 792 + (wx - minX) / Math.max(1, maxX - minX) * 292;
+  const gz = (wz) => 404 - (wz - minZ) / Math.max(1, maxZ - minZ) * 168;
   ctx.save();
+  ctx.beginPath(); ctx.roundRect(776, 220, 324, 196, 8); ctx.clip();
+  ctx.fillStyle = 'rgba(20,28,38,0.65)'; ctx.fillRect(776, 220, 324, 196);
   ctx.strokeStyle = 'rgba(216,178,92,0.35)'; ctx.setLineDash([4, 5]);
   ctx.beginPath(); ctx.moveTo(gx(from.x), gz(from.z)); ctx.lineTo(gx(to.x), gz(to.z)); ctx.stroke();
   ctx.setLineDash([]);
   ctx.strokeStyle = '#ffd76a'; ctx.lineWidth = 2.6;
   ctx.beginPath();
-  r.path.forEach((p, i) => { if (i === 0) ctx.moveTo(gx(p.x), gz(p.z)); else ctx.lineTo(gx(p.x), gz(p.z)); });
+  r.path.forEach((pt, i) => { if (i === 0) ctx.moveTo(gx(pt.x), gz(pt.z)); else ctx.lineTo(gx(pt.x), gz(pt.z)); });
   ctx.stroke();
+  // ring gates actually threaded
+  for (const ev of r.ringEvents || []) {
+    ctx.strokeStyle = '#8fd0c9'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(gx(ev.x), gz(ev.z), 6, 0, 7); ctx.stroke();
+  }
+  // touchdown point
+  if (r.touchdown && r.touchdown.x != null) {
+    const tx = gx(r.touchdown.x), ty = gz(r.touchdown.z);
+    ctx.strokeStyle = '#ff8a75'; ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(tx - 7, ty - 7); ctx.lineTo(tx + 7, ty + 7);
+    ctx.moveTo(tx + 7, ty - 7); ctx.lineTo(tx - 7, ty + 7); ctx.stroke();
+  }
   ctx.restore();
   for (const v of [from, to]) {
     ctx.fillStyle = v.id === to.id ? '#ffd76a' : INK;
     ctx.beginPath(); ctx.arc(gx(v.x), gz(v.z), 5, 0, 7); ctx.fill();
-    text(ctx, v.name, gx(v.x) + 9, gz(v.z), 13, INK, 'left', 700);
+    ctx.save(); ctx.font = '700 12.5px Arial, sans-serif';
+    const tw = ctx.measureText(v.name).width; ctx.restore();
+    const lx = clamp(gx(v.x), 784 + tw / 2, 1092 - tw / 2);
+    const ly = v.id === to.id ? gz(v.z) - 14 : gz(v.z) + 16;
+    ctx.fillStyle = 'rgba(10,14,20,0.72)';
+    ctx.beginPath(); ctx.roundRect(lx - tw / 2 - 5, ly - 9, tw + 10, 18, 5); ctx.fill();
+    text(ctx, v.name, lx, ly, 12.5, v.id === to.id ? GOLD : INK, 'center', 700, 'Arial, sans-serif');
   }
-  text(ctx, 'N ↑', 1080, 210, 14, GOLD, 'center', 800);
+  text(ctx, 'N ↑', 1084, 234, 13, GOLD, 'center', 800, 'Arial, sans-serif');
+  // traces: altitude, speed, fuel over the sortie
+  const traces = [
+    ['ALT', '#8fd0c9', (pt) => pt.alt / 2600],
+    ['SPD', '#ffd76a', (pt) => (pt.speed || 0) / 80],
+    ['FUEL', '#8fb996', (pt) => (pt.fuel != null ? pt.fuel : 100) / 100],
+  ];
+  traces.forEach(([label, color, fn], ti) => {
+    const ty = 436 + ti * 26;
+    text(ctx, label, 784, ty + 7, 10.5, color, 'left', 800, 'Arial, sans-serif');
+    ctx.save();
+    ctx.fillStyle = 'rgba(20,28,38,0.8)';
+    ctx.beginPath(); ctx.roundRect(828, ty, 264, 15, 4); ctx.fill();
+    if (r.path.length > 1) {
+      ctx.strokeStyle = color; ctx.lineWidth = 1.9;
+      ctx.beginPath();
+      r.path.forEach((pt, i) => {
+        const x = 830 + i / (r.path.length - 1) * 260;
+        const yy = ty + 13 - clamp(fn(pt), 0, 1) * 11;
+        if (i === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
+      });
+      ctx.stroke();
+    }
+    ctx.restore();
+  });
 
   panel(ctx, 760, 528, 356, 98);
   text(ctx, `MISSION SCORE  ${d.missionScore}`, 938, 560, 24, INK, 'center', 800);
@@ -649,69 +747,6 @@ function drawDebrief(dt) {
   button(166, 620 - 6, 250, 46, '← SORTIES', () => { screen = 'menu'; });
   button(436, 614, 250, 46, 'FLY IT AGAIN', () => { screen = 'route'; }, { primary: true });
 }
-
-// ---------------------------------------------------------------- demo
-// Attract mode (?demo=cover|cockpit|route|debrief): the autopilot flies
-// a real sortie so the game can show itself. Any key or click hands
-// control back to the pilot.
-function startDemo(kind) {
-  demoMode = kind;
-  if (kind === 'route') {
-    selected = 4; mission = MISSIONS[4]; routeChoice = 'canyon'; screen = 'route';
-    return;
-  }
-  if (kind === 'debrief') {
-    selected = 2; mission = MISSIONS[2];
-    const from = villageById(mission.from), to = villageById(mission.to);
-    const path = [];
-    for (let i = 0; i <= 60; i++) {
-      const t = i / 60;
-      path.push({
-        x: lerp(from.x, to.x, t) + Math.sin(t * 5.2) * 620,
-        z: lerp(from.z, to.z, t), alt: 900 + Math.sin(t * 3.1) * 320,
-      });
-    }
-    const landing = gradeLanding({ speed: 31, sink: -1.4, lateral: 6, rollDeg: 3, pitchDeg: 6, onStrip: true });
-    result = {
-      outcome: 'delivered', destination: to.name, landing, cause: 'none',
-      fuelLeft: 23, ringsHit: 3, ringsTotal: 3, damageTotal: 0.04,
-      elapsed: 252, path, earned: 338,
-      touchdown: { speed: 31, sink: -1.4, lateral: 6, stripName: to.name },
-      medals: ['RING THREADER', 'NOT A SCRATCH'],
-    };
-    result.debrief = debriefSortie(result);
-    screen = 'debrief';
-    return;
-  }
-  const idx = kind === 'cockpit' ? 5 : 2;
-  selected = idx;
-  setupSortie(MISSIONS[idx], 'canyon');
-  const from = villageById(mission.from), to = villageById(mission.to);
-  const t = kind === 'cockpit' ? 0.52 : 0.38;
-  state.z = lerp(from.z, to.z, t);
-  state.x = valleyCentre(state.z) + 350;
-  state.alt = terrainHeight(state.x, state.z) + (kind === 'cockpit' ? 430 : 520);
-  state.heading = Math.atan2(to.x - state.x, to.z - state.z);
-  state.speed = 46; state.throttle = 0.86; state.onGround = false;
-  state.pitch = 0.03; state.roll = -0.14;
-  rings.forEach((ring, i) => { if ((i + 1) / (rings.length + 1) < t) { ring.done = true; sortie.ringsHit++; } });
-  const nextRing = rings.find((r) => !r.done);
-  rings.forEach((r) => { r.next = r === nextRing; });
-  sortie.airborne = true; sortie.elapsed = kind === 'cockpit' ? 210 : 150;
-  if (kind === 'cockpit') {
-    cameraMode = 'cockpit';
-    state.fuel = 34;
-    state.damage = { engine: 0.12, wing: 0.3, gear: 0.08, tail: 0.18 };
-    sortie.message = 'Storm wall on the beam — canyon closing. Hold her steady.';
-    sortie.messageT = 999;
-  } else {
-    sortie.message = 'Medicine aboard for Cinder Pass — thread the ring, beat the dark.';
-    sortie.messageT = 999;
-  }
-}
-const demoParam = new URLSearchParams(location.search).get('demo');
-if (demoParam) startDemo(demoParam);
-addEventListener('keydown', () => { if (demoMode && screen === 'fly') demoMode = null; }, { once: false });
 
 // ---------------------------------------------------------------- loop
 let lastT = performance.now();
