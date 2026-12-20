@@ -32,10 +32,24 @@ export function text(ctx, str, x, y, size = 16, color = INK, align = 'left', wei
 
 function gauge(ctx, cx, cy, r, frac, label, value, danger) {
   ctx.save();
-  ctx.fillStyle = '#141a23';
+  // v4 bezel depth: drop shadow, metal ring with a lit upper arc and a
+  // recessed face, so each gauge sits in the panel
+  ctx.fillStyle = 'rgba(4,7,11,0.55)';
+  ctx.beginPath(); ctx.arc(cx + 2.5, cy + 4, r + 2.5, 0, 7); ctx.fill();
+  const ring = ctx.createLinearGradient(cx, cy - r, cx, cy + r);
+  ring.addColorStop(0, danger ? '#8c3a32' : '#8a6f38');
+  ring.addColorStop(0.45, danger ? '#5e2822' : '#57451f');
+  ring.addColorStop(1, '#2c2413');
+  ctx.fillStyle = ring;
+  ctx.beginPath(); ctx.arc(cx, cy, r + 2.5, 0, 7); ctx.fill();
+  const face = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.35, r * 0.15, cx, cy, r);
+  face.addColorStop(0, '#232c39'); face.addColorStop(0.7, '#141a23'); face.addColorStop(1, '#0b1017');
+  ctx.fillStyle = face;
   ctx.strokeStyle = danger ? '#c94f42' : 'rgba(216,178,92,0.8)';
   ctx.lineWidth = 2;
   ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fill(); ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,230,190,0.5)'; ctx.lineWidth = 1.8;
+  ctx.beginPath(); ctx.arc(cx, cy, r + 1.2, Math.PI * 1.12, Math.PI * 1.88); ctx.stroke();
   for (let i = 0; i <= 10; i++) {
     const a = Math.PI * 0.75 + i / 10 * Math.PI * 1.5;
     ctx.strokeStyle = 'rgba(243,230,200,0.75)'; ctx.lineWidth = i % 5 === 0 ? 2.4 : 1.2;
@@ -111,10 +125,18 @@ export function drawHud(ctx, view) {
   ctx.beginPath(); ctx.roundRect(w / 2 - 158, 16, 316, 46, 12); ctx.clip();
   for (let d = -60; d <= 60; d += 15) {
     const hd = ((Math.round(deg / 15) * 15 + d) % 360 + 360) % 360;
-    const x = w / 2 + (hd - deg + ((hd - deg > 180) ? -360 : (hd - deg < -180) ? 360 : 0)) * 3.1;
+    const rel = hd - deg + ((hd - deg > 180) ? -360 : (hd - deg < -180) ? 360 : 0);
+    const x = w / 2 + rel * 3.1;
+    // v4: never draw a half-cut number at the tape's edge — labels fade
+    // out and vanish before the frame instead of clipping mid-digit
+    const edge = Math.abs(rel);
+    if (edge > 47) continue;
+    const alpha = edge > 38 ? 1 - (edge - 38) / 9 : 1;
     const label = hd % 90 === 0 ? compassPoint(hd) : String(Math.round(hd / 10)).padStart(2, '0');
+    ctx.save(); ctx.globalAlpha = alpha;
     text(ctx, label, x, 34, hd % 90 === 0 ? 16 : 12.5, hd % 90 === 0 ? GOLD : 'rgba(243,230,200,0.75)', 'center', 700);
     ctx.fillStyle = 'rgba(243,230,200,0.6)'; ctx.fillRect(x - 0.8, 48, 1.6, 7);
+    ctx.restore();
   }
   ctx.restore();
   ctx.fillStyle = '#ffd76a';
@@ -244,11 +266,14 @@ export function drawMinimap(ctx, view, x, y, size) {
     const tw = ctx.measureText(str).width; ctx.restore();
     return clamp(lx, x + tw / 2 + 8, x + size - tw / 2 - 8);
   };
-  halo(target.name, clampLabelX(px(target.x), target.name), clamp(pz(target.z) - 16, y + 34, y + size - 14), GOLD, 'center');
-  halo(from.name, clampLabelX(px(from.x), from.name), clamp(pz(from.z) + 17, y + 34, y + size - 14), INK, 'center');
+  // v4: labels sit further off their dots and off the route lines —
+  // destination up-left, departure down-left, route tags clear of both
+  // curves (the canyon tag under its line, the ridge tag above its own)
+  halo(target.name, clampLabelX(px(target.x) - 6, target.name), clamp(pz(target.z) - 19, y + 36, y + size - 14), GOLD, 'center');
+  halo(from.name, clampLabelX(px(from.x) - 4, from.name), clamp(pz(from.z) + 20, y + 36, y + size - 14), INK, 'center');
   if (size > 260) {
-    halo('CANYON', px(midCanyon.x) - 34, pz(midCanyon.z) + 15, 'rgba(255,215,106,0.95)', 'center');
-    halo('RIDGE', px(midRidge.x) + 30, pz(midRidge.z) - 15, 'rgba(143,208,201,0.95)', 'center');
+    halo('CANYON', clampLabelX(px(midCanyon.x) - 46, 'CANYON'), pz(midCanyon.z) + 24, 'rgba(255,215,106,0.95)', 'center');
+    halo('RIDGE', clampLabelX(px(midRidge.x) + 42, 'RIDGE'), pz(midRidge.z) - 24, 'rgba(143,208,201,0.95)', 'center');
   }
   // aeroplane
   ctx.save();

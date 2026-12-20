@@ -105,7 +105,7 @@ export function pineAt(gx, gz) {
   // Pines grow on the lower slopes only; returns a tree or null.
   const x = gx * 90 + hash2(gx, gz) * 60, z = gz * 90 + hash2(gz, gx) * 60;
   const h = terrainHeight(x, z);
-  if (h < 90 || h > 1050 || hash2(gx * 3, gz * 5) < 0.45) return null;
+  if (h < 90 || h > 1050 || hash2(gx * 3, gz * 5) < 0.3) return null;
   for (const v of VILLAGES) if (Math.hypot(x - v.x, z - v.z) < 330) return null;
   return { x, z, h, s: 9 + hash2(gx, gz * 2) * 9 };
 }

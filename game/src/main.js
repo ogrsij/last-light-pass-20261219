@@ -697,13 +697,28 @@ function drawDebrief(dt) {
     ctx.strokeStyle = '#8fd0c9'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.arc(gx(ev.x), gz(ev.z), 6, 0, 7); ctx.stroke();
   }
-  // touchdown point
+  // touchdown point: a gold starburst with a tick when she arrived,
+  // a red cross only when the sortie was lost (v4 review fix — success
+  // must not wear a failure mark)
   if (r.touchdown && r.touchdown.x != null) {
     const tx = gx(r.touchdown.x), ty = gz(r.touchdown.z);
-    ctx.strokeStyle = '#ff8a75'; ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.moveTo(tx - 7, ty - 7); ctx.lineTo(tx + 7, ty + 7);
-    ctx.moveTo(tx + 7, ty - 7); ctx.lineTo(tx - 7, ty + 7); ctx.stroke();
+    if (r.outcome === 'delivered' || r.outcome === 'diverted') {
+      ctx.save();
+      ctx.fillStyle = 'rgba(255,215,106,0.28)';
+      ctx.beginPath(); ctx.arc(tx, ty, 12, 0, 7); ctx.fill();
+      ctx.strokeStyle = '#ffd76a'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(tx, ty, 9, 0, 7); ctx.stroke();
+      ctx.strokeStyle = '#a8dcb2'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(tx - 5.5, ty + 0.5); ctx.lineTo(tx - 1.5, ty + 4.5); ctx.lineTo(tx + 6, ty - 4.5);
+      ctx.stroke();
+      ctx.restore();
+    } else {
+      ctx.strokeStyle = '#ff8a75'; ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(tx - 7, ty - 7); ctx.lineTo(tx + 7, ty + 7);
+      ctx.moveTo(tx + 7, ty - 7); ctx.lineTo(tx - 7, ty + 7); ctx.stroke();
+    }
   }
   ctx.restore();
   for (const v of [from, to]) {
@@ -718,21 +733,31 @@ function drawDebrief(dt) {
     text(ctx, v.name, lx, ly, 12.5, v.id === to.id ? GOLD : INK, 'center', 700, 'Arial, sans-serif');
   }
   text(ctx, 'N ↑', 1084, 234, 13, GOLD, 'center', 800, 'Arial, sans-serif');
-  // traces: altitude, speed, fuel over the sortie
+  // traces: altitude, speed, fuel over the sortie. Speed carries its
+  // peak and average (v4), computed from the recorded path itself.
   const first = r.path[0] || {}, last = r.path[r.path.length - 1] || {};
+  const speeds = r.path.map((pt) => (pt.speed || 0) * 3.6);
+  const spdMax = speeds.length ? Math.max(...speeds) : 0;
+  const spdAvg = speeds.length ? speeds.reduce((a, b) => a + b, 0) / speeds.length : 0;
   const traces = [
     ['ALT m', '#8fd0c9', (pt) => pt.alt / 2600, `${Math.round(first.alt || 0)}→${Math.round(last.alt || 0)}`],
-    ['SPD km/h', '#ffd76a', (pt) => (pt.speed || 0) / 80, `${Math.round((first.speed || 0) * 3.6)}→${Math.round((last.speed || 0) * 3.6)}`],
+    ['SPD km/h', '#ffd76a', (pt) => (pt.speed || 0) / 80, `max ${Math.round(spdMax)} · avg ${Math.round(spdAvg)}`],
     ['FUEL %', '#8fb996', (pt) => (pt.fuel != null ? pt.fuel : 100) / 100, `${Math.round(first.fuel ?? 100)}→${Math.round(last.fuel ?? 100)}`],
   ];
   traces.forEach(([label, color, fn, range], ti) => {
     const ty = 436 + ti * 26;
     text(ctx, label, 784, ty + 7, 9.5, color, 'left', 800, 'Arial, sans-serif');
-    text(ctx, range, 1092, ty + 7, 10, color, 'right', 700, 'Arial, sans-serif');
     ctx.save();
     ctx.fillStyle = 'rgba(20,28,38,0.8)';
     ctx.beginPath(); ctx.roundRect(842, ty, 178, 15, 4); ctx.fill();
     if (r.path.length > 1) {
+      if (label === 'SPD km/h') { // dashed average line under the trace
+        const ay = ty + 13 - clamp(spdAvg / 3.6 / 80, 0, 1) * 11;
+        ctx.strokeStyle = 'rgba(255,215,106,0.45)'; ctx.lineWidth = 1;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath(); ctx.moveTo(844, ay); ctx.lineTo(1018, ay); ctx.stroke();
+        ctx.setLineDash([]);
+      }
       ctx.strokeStyle = color; ctx.lineWidth = 1.9;
       ctx.beginPath();
       r.path.forEach((pt, i) => {
@@ -743,6 +768,7 @@ function drawDebrief(dt) {
       ctx.stroke();
     }
     ctx.restore();
+    text(ctx, range, 1096, ty + 7, 10, color, 'right', 700, 'Arial, sans-serif');
   });
 
   panel(ctx, 760, 528, 356, 98);

@@ -1,12 +1,15 @@
-// render3d.js — LAST LIGHT's valley renderer (v3).
+// render3d.js — LAST LIGHT's valley renderer (v4, R2 visual polish).
 // Intentionally designed low-poly, not attempted photorealism: warm
 // last-light against dark storm cloud is the game's visual signature.
-// Seamless two-ring terrain (quads overlap a hair so no grid shows),
-// aerial-perspective ridge silhouettes, strata rock, snowfields, dense
-// forest speckle, a glinting river, 3D villages with lit windows,
-// sculpted clouds with lit rims, a rear three-quarter rescue aeroplane
-// whose direction reads at a glance, and a cockpit with a clear centre
-// view. No library, no assets: the world you see is the world you hit.
+// v4 deepens the art direction without new systems: stronger terrain
+// shading and aerial perspective, denser forest, varied sculpted
+// clouds (towering storm cells vs. fair-weather domes), a fiercer
+// sunset/dark-cloud contrast, and a cockpit with real depth — inset
+// panel, bevelled posts, no translucent rectangles. Seamless two-ring
+// terrain, strata rock, snowfields, a glinting river, 3D villages with
+// lit windows, and a rear three-quarter rescue aeroplane whose
+// direction reads at a glance. No library, no assets: the world you
+// see is the world you hit.
 
 import { terrainHeight, valleyCentre, villageHouses, runwayEnds, hash2, pineAt } from './world.js';
 import { VILLAGES } from './missions.js';
@@ -18,9 +21,9 @@ export function skyPalette(t) {
   const stops = [
     { t: 0.0, top: '#1d2c52', mid: '#7d86a8', low: '#f2a65e', sun: '#ffe0ae', fog: '#cfa98a' },
     { t: 0.35, top: '#2563a8', mid: '#8fc3e2', low: '#eef0d8', sun: '#fff6d8', fog: '#bfd6dd' },
-    { t: 0.62, top: '#2e4f8e', mid: '#9aa8c4', low: '#ffb45e', sun: '#ffd28e', fog: '#d3b18e' },
-    { t: 0.85, top: '#1b2447', mid: '#6d4f6e', low: '#f2763f', sun: '#ffa055', fog: '#a07a72' },
-    { t: 1.0, top: '#0a1226', mid: '#26304e', low: '#6b4a5a', sun: '#e8e4d8', fog: '#484a60' },
+    { t: 0.62, top: '#2a4a8c', mid: '#93a4c6', low: '#ffb45e', sun: '#ffd28e', fog: '#d3b18e' },
+    { t: 0.85, top: '#141e42', mid: '#5e4468', low: '#f2763f', sun: '#ffa055', fog: '#9c7268' },
+    { t: 1.0, top: '#070f24', mid: '#1f2a48', low: '#5e3d50', sun: '#e8e4d8', fog: '#42465e' },
   ];
   let a = stops[0], b = stops[stops.length - 1];
   for (let i = 0; i < stops.length - 1; i++) if (t >= stops[i].t && t <= stops[i + 1].t) { a = stops[i]; b = stops[i + 1]; break; }
@@ -93,17 +96,22 @@ function terrainColor(height, slope, x, z, sunDot, timeOfDay) {
   const strata = 0.92 + 0.16 * Math.sin(height * 0.055 + hash2(Math.floor(x / 500), Math.floor(z / 500)) * 3);
   let c;
   const snowLine = 1120 + hash2(Math.floor(x / 300), Math.floor(z / 300)) * 280;
-  if (height > snowLine && slope < 1.0) c = [242, 246, 252];
-  else if (height > snowLine - 140 && slope < 0.55) c = [214, 222, 232]; // snow patches
-  else if (slope > 1.05) c = [112 * strata, 98 * strata, 92 * strata];
-  else if (height > 1000) c = slope > 0.55 ? [132 * strata, 118 * strata, 104 * strata] : [92, 110, 80];
-  else if (height > 640) c = slope > 0.65 ? [108 * strata, 102 * strata, 84 * strata] : [52, 92, 58];
-  else if (height > 300) c = slope > 0.8 ? [96, 96, 76] : [42, 84, 52];
-  else if (height > 150) c = [62, 108, 60];
-  else c = [94, 134, 74];
-  if (height < 140 && Math.abs(x - valleyCentre(z)) < 320) c = [132, 140, 92]; // meadow banks
-  const warm = timeOfDay > 0.6 ? 1.1 : timeOfDay < 0.2 ? 1.05 : 1.0;
-  const s = clamp(0.46 + sunDot * 0.92, 0.36, 1.34) * (0.92 + grain);
+  if (height > snowLine && slope < 1.0) c = [246, 249, 253];
+  else if (height > snowLine - 140 && slope < 0.55) c = [218, 226, 238]; // snow patches
+  else if (slope > 1.05) c = [124 * strata, 104 * strata, 94 * strata];
+  else if (height > 1000) c = slope > 0.55 ? [146 * strata, 126 * strata, 108 * strata] : [84, 112, 74];
+  else if (height > 640) c = slope > 0.65 ? [116 * strata, 106 * strata, 82 * strata] : [40, 88, 50];
+  else if (height > 300) c = slope > 0.8 ? [102, 98, 72] : [32, 80, 44];
+  else if (height > 150) c = [52, 110, 54];
+  else c = [88, 140, 70];
+  if (height < 140 && Math.abs(x - valleyCentre(z)) < 320) c = [142, 150, 92]; // meadow banks
+  // v4: altitude tint — high ground cools toward blue-grey, the valley
+  // floor stays warm, so depth reads even before fog is applied.
+  const cool = clamp((height - 500) / 1100, 0, 0.34);
+  c = [c[0] * (1 - cool * 0.55), c[1] * (1 - cool * 0.18), c[2] * (1 + cool * 0.5)];
+  const warm = timeOfDay > 0.6 ? 1.13 : timeOfDay < 0.2 ? 1.06 : 1.0;
+  // v4: wider light range — sunlit faces glow, shadow faces fall deep.
+  const s = clamp(0.34 + sunDot * 1.18, 0.27, 1.46) * (0.9 + grain);
   return [clamp(c[0] * s * warm, 0, 255), clamp(c[1] * s, 0, 255), clamp(c[2] * s * (2 - warm), 0, 255)]
     .map(Math.round);
 }
@@ -252,22 +260,41 @@ function drawRidgeSilhouettes(ctx, cam, state, mission, pal) {
     { dist: 9200, base: 850, amp: 1000, mix: 0.42 },
   ];
   const fog = pal.fog.match(/\d+/g).map(Number);
-  const dark = mission.timeOfDay > 0.72 ? [38, 44, 66] : [52, 74, 92];
+  const dark = mission.timeOfDay > 0.72 ? [30, 36, 60] : [44, 66, 88];
   for (const L of layers) {
-    ctx.fillStyle = `rgba(${dark.map((v, i) => Math.round(lerp(v, fog[i], L.mix))).join(',')},0.92)`;
-    ctx.beginPath();
-    let started = false;
+    const pts = [];
     for (let i = 0; i <= 44; i++) {
       const a = state.heading + (i / 44 - 0.5) * 2.5;
       const wx = state.x + Math.sin(a) * L.dist, wz = state.z + Math.cos(a) * L.dist;
       const peak = L.base + (Math.sin(wx * 0.00031 + wz * 0.00017) * 0.5 + 0.5) * L.amp
         + hash2(Math.floor(wx / 1400), Math.floor(wz / 1400)) * L.amp * 0.45;
       const p = cam.project(wx, peak, wz);
-      if (!p) continue;
-      if (!started) { ctx.moveTo(p.x, cam.h); ctx.lineTo(p.x, p.y); started = true; }
-      else ctx.lineTo(p.x, p.y);
+      if (p) pts.push({ x: p.x, y: p.y, peak });
     }
-    if (started) { ctx.lineTo(cam.w, cam.h); ctx.closePath(); ctx.fill(); }
+    if (!pts.length) continue;
+    ctx.fillStyle = `rgba(${dark.map((v, i) => Math.round(lerp(v, fog[i], L.mix))).join(',')},0.94)`;
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, cam.h);
+    pts.forEach((p) => ctx.lineTo(p.x, p.y));
+    ctx.lineTo(cam.w, cam.h); ctx.closePath(); ctx.fill();
+    // v4: pale snowfields catch the last light on the highest crests,
+    // and a warm rim line separates each ridge from the sky behind it
+    ctx.strokeStyle = mission.timeOfDay > 0.55
+      ? `rgba(255,190,140,${0.28 - L.mix * 0.16})` : `rgba(240,246,252,${0.34 - L.mix * 0.18})`;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    pts.forEach((p, i) => { if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y); });
+    ctx.stroke();
+    ctx.fillStyle = `rgba(238,244,250,${0.5 - L.mix * 0.3})`;
+    for (let i = 1; i < pts.length - 1; i++) {
+      if (pts[i].peak > L.base + L.amp * 1.18 && pts[i].y < pts[i - 1].y && pts[i].y <= pts[i + 1].y) {
+        ctx.beginPath();
+        ctx.moveTo(pts[i].x - 17, pts[i].y + 10); ctx.lineTo(pts[i].x, pts[i].y + 1);
+        ctx.lineTo(pts[i].x + 17, pts[i].y + 10); ctx.lineTo(pts[i].x + 6, pts[i].y + 7);
+        ctx.lineTo(pts[i].x, pts[i].y + 12); ctx.lineTo(pts[i].x - 7, pts[i].y + 7);
+        ctx.closePath(); ctx.fill();
+      }
+    }
   }
 }
 
@@ -323,19 +350,25 @@ function drawTerrainRing(ctx, cam, state, step, radius, innerSkip, pal, sunVec, 
       ctx.closePath(); ctx.fill();
     };
     const flip = hash2(q.gx, q.gz) > 0.5;
-    if (flip) { tri(ep[0], ep[1], ep[2], 1.0); tri(ep[0], ep[2], ep[3], 0.93); }
-    else { tri(ep[0], ep[1], ep[3], 0.97); tri(ep[1], ep[2], ep[3], 1.03); }
-    // forest speckle on near wooded quads: dark flecks that read as canopy
-    if (!farRing && q.depth < 2100 && hMid > 150 && hMid < 980 && slope < 0.85) {
-      const n = 5;
-      ctx.fillStyle = 'rgba(20,42,28,0.55)';
+    // v4: stronger facet contrast so ridges and gullies model in light
+    if (flip) { tri(ep[0], ep[1], ep[2], 1.05); tri(ep[0], ep[2], ep[3], 0.86); }
+    else { tri(ep[0], ep[1], ep[3], 0.9); tri(ep[1], ep[2], ep[3], 1.08); }
+    // forest speckle on near wooded quads: two-tone canopy flecks,
+    // denser in v4 so wooded slopes read as forest, not paint
+    if (!farRing && q.depth < 2400 && hMid > 130 && hMid < 1020 && slope < 0.9) {
+      const n = 9;
       for (let i = 0; i < n; i++) {
         const fx = x + hash2(q.gx * 7 + i, q.gz * 3) * step;
         const fz = z + hash2(q.gx * 3, q.gz * 7 + i) * step;
-        const p = cam.project(fx, terrainHeight(fx, fz) + 7, fz);
+        const p = cam.project(fx, terrainHeight(fx, fz) + 8, fz);
         if (!p) continue;
-        const s = clamp(9 * p.scale, 0.8, 7);
+        const s = clamp(11 * p.scale, 0.9, 8.5);
+        ctx.fillStyle = i % 3 === 0 ? 'rgba(46,92,52,0.6)' : 'rgba(16,38,24,0.62)';
         ctx.beginPath(); ctx.ellipse(p.x, p.y, s, s * 0.62, 0, 0, 7); ctx.fill();
+        if (s > 3.2) { // sunlit canopy tip
+          ctx.fillStyle = 'rgba(120,168,96,0.5)';
+          ctx.beginPath(); ctx.ellipse(p.x + s * 0.3, p.y - s * 0.3, s * 0.42, s * 0.3, 0, 0, 7); ctx.fill();
+        }
       }
     }
   }
@@ -371,7 +404,7 @@ function drawRiver(ctx, cam, state, time, pal) {
 
 function drawScatter(ctx, cam, state, pal, timeOfDay) {
   const items = [];
-  const R = 2300, cell = 95;
+  const R = 2500, cell = 90;
   const gx0 = Math.floor((state.x - R) / cell), gx1 = Math.ceil((state.x + R) / cell);
   const gz0 = Math.floor((state.z - R) / cell), gz1 = Math.ceil((state.z + R) / cell);
   for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) {
@@ -388,50 +421,69 @@ function drawScatter(ctx, cam, state, pal, timeOfDay) {
     const base = cam.project(t.x, t.h, t.z);
     if (!base || base.x < -40 || base.x > cam.w + 40) continue;
     const s = base.scale;
-    const treeH = t.s * 2.6 * s;
+    const treeH = t.s * 3.0 * s;
     if (treeH < 3) continue;
     const fogF = clamp((t.depth - 800) / 3200, 0, 0.85);
-    // shadow blob
-    ctx.fillStyle = 'rgba(20,30,24,0.35)';
-    ctx.beginPath(); ctx.ellipse(base.x + treeH * 0.16, base.y, treeH * 0.34, treeH * 0.09, 0, 0, 7); ctx.fill();
+    // long dusk shadow raking away from the sun
+    ctx.fillStyle = 'rgba(18,28,22,0.4)';
+    ctx.beginPath(); ctx.ellipse(base.x + treeH * (dusk ? 0.42 : 0.18), base.y, treeH * (dusk ? 0.55 : 0.36), treeH * 0.09, 0, 0, 7); ctx.fill();
     // trunk + three canopy tiers, lit side warmer
     ctx.fillStyle = fogMix([74, 54, 40], pal.fog, fogF);
     ctx.fillRect(base.x - Math.max(0.7, 1.1 * s), base.y - treeH * 0.22, Math.max(1.4, 2.2 * s), treeH * 0.22);
     for (let tier = 0; tier < 3; tier++) {
       const ty = base.y - treeH * (0.16 + tier * 0.27);
-      const tw = treeH * (0.42 - tier * 0.1);
-      const th = treeH * 0.42;
-      ctx.fillStyle = fogMix(dusk ? [30, 52, 42] : [34, 72, 46], pal.fog, fogF);
+      const tw = treeH * (0.44 - tier * 0.1);
+      const th = treeH * 0.44;
+      ctx.fillStyle = fogMix(dusk ? [24, 46, 36] : [28, 66, 40], pal.fog, fogF);
       ctx.beginPath();
       ctx.moveTo(base.x - tw, ty); ctx.lineTo(base.x, ty - th); ctx.lineTo(base.x + tw, ty);
       ctx.closePath(); ctx.fill();
-      ctx.fillStyle = fogMix(dusk ? [52, 74, 56] : [66, 116, 66], pal.fog, fogF);
+      ctx.fillStyle = fogMix(dusk ? [64, 88, 60] : [78, 132, 72], pal.fog, fogF);
       ctx.beginPath();
       ctx.moveTo(base.x, ty - th); ctx.lineTo(base.x + tw, ty); ctx.lineTo(base.x + tw * 0.18, ty);
       ctx.closePath(); ctx.fill();
+      if (dusk && tier === 2) { // last light catches the treetop
+        ctx.fillStyle = 'rgba(255,190,130,0.75)';
+        ctx.beginPath(); ctx.arc(base.x, ty - th, Math.max(1, treeH * 0.045), 0, 7); ctx.fill();
+      }
     }
   }
 }
 
 function drawStormWall(ctx, cam, state, storm, time) {
   ctx.save();
-  for (let i = 0; i < 11; i++) {
-    const zz = state.z - 6200 + i * 1250;
+  // v4: one continuous band with a billowing top edge. The old row of
+  // separate ellipses read as dark circles stamped on the glass.
+  const pts = [];
+  for (let i = 0; i < 15; i++) {
+    const zz = state.z - 7000 + i * 1000;
     const base = cam.project(storm.wallX, terrainHeight(storm.wallX, zz), zz);
     const top = cam.project(storm.wallX, 2750 + hash2(i, 3) * 800, zz);
-    if (!base || !top) continue;
-    const wid = clamp(1050 * base.scale, 30, 210);
-    const grad = ctx.createLinearGradient(0, top.y, 0, base.y);
-    grad.addColorStop(0, 'rgba(30,34,52,0.62)');
-    grad.addColorStop(0.55, 'rgba(44,48,66,0.5)');
-    grad.addColorStop(1, 'rgba(60,62,78,0.3)');
+    if (base && top) pts.push({ base, top });
+  }
+  if (pts.length > 1) {
+    const topY = Math.min(...pts.map(p => p.top.y));
+    const baseY = Math.max(...pts.map(p => p.base.y));
+    const grad = ctx.createLinearGradient(0, topY, 0, baseY);
+    grad.addColorStop(0, 'rgba(20,24,42,0.78)');
+    grad.addColorStop(0.5, 'rgba(34,38,58,0.62)');
+    grad.addColorStop(1, 'rgba(54,56,74,0.36)');
     ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.ellipse((base.x + top.x) / 2, (base.y + top.y) / 2, wid, clamp((base.y - top.y) / 2, 36, 340), 0, 0, 7);
-    ctx.fill();
-    // rain shaft under the cell
-    ctx.fillStyle = 'rgba(150,164,188,0.16)';
-    ctx.fillRect(base.x - wid * 0.55, (base.y + top.y) / 2, wid * 1.1, (base.y - top.y) / 2);
+    ctx.moveTo(pts[0].top.x, pts[0].top.y);
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1].top, b = pts[i].top;
+      ctx.quadraticCurveTo(a.x, a.y - 26, (a.x + b.x) / 2, (a.y + b.y) / 2 - 14);
+    }
+    ctx.lineTo(pts[pts.length - 1].base.x, pts[pts.length - 1].base.y);
+    for (let i = pts.length - 2; i >= 0; i--) ctx.lineTo(pts[i].base.x, pts[i].base.y);
+    ctx.closePath(); ctx.fill();
+    // rain shafts hanging from the band
+    ctx.fillStyle = 'rgba(150,164,188,0.13)';
+    for (const p of pts) {
+      const wid = clamp(900 * p.base.scale, 24, 170);
+      ctx.fillRect(p.base.x - wid * 0.5, (p.base.y + p.top.y) / 2, wid, (p.base.y - p.top.y) / 2);
+    }
   }
   // occasional lightning inside the wall
   const flash = hash2(Math.floor(time * 0.7), 99);
@@ -451,28 +503,48 @@ function drawClouds(ctx, cam, state, mission, time) {
   ctx.save();
   const dusk = mission.timeOfDay > 0.6 || mission.timeOfDay < 0.18;
   const stormy = mission.storm > 0.5;
-  for (let i = 0; i < 26; i++) {
+  // v4: three cloud species — towering storm cells (dark, tall, anvil
+  // top), fair domes (bright, round) and thin streaks — so the sky has
+  // variety and volume instead of one repeated shape. Dark cells gain
+  // weight as the storm builds; at dusk their rims burn against the
+  // sunset, the LAST LIGHT signature.
+  const cells = [];
+  for (let i = 0; i < 30; i++) {
+    const kind = hash2(i, 24);
+    const isCell = stormy ? kind < 0.55 : kind < 0.22;
+    const isStreak = !isCell && kind > 0.78;
     const cx = (hash2(i, 21) - 0.5) * 13000 + state.x * 0.92 + Math.sin(time * 0.01 + i) * 70;
     const cz = state.z + hash2(i, 22) * 10500 - 1600;
-    const alt = 1950 + hash2(i, 23) * 650;
+    const alt = isCell ? 2150 + hash2(i, 23) * 550 : isStreak ? 2600 + hash2(i, 23) * 500 : 2050 + hash2(i, 23) * 650;
     const p = cam.project(cx, alt, cz);
-    if (!p || p.x < -420 || p.x > cam.w + 420) continue;
-    const s = clamp(240 * p.scale, 12, 270);
-    // One sculpted cloud: irregular domed top, flatter shaded base,
-    // warm rim on the sun side. No repeated cotton ellipses.
-    const lobes = 6;
+    if (!p || p.x < -520 || p.x > cam.w + 520) continue;
+    cells.push({ i, p, isCell, isStreak });
+  }
+  cells.sort((a, b) => b.p.depth - a.p.depth);
+  for (const { i, p, isCell, isStreak } of cells) {
+    const s = clamp((isCell ? 270 : 240) * p.scale, 12, isCell ? 280 : 270);
+    const tall = isCell ? 1.45 : isStreak ? 0.32 : 1.15;
+    const wide = isStreak ? 3.6 : isCell ? 2.3 : 2.4;
+    const lobes = isCell ? 9 : 6;
     const pts = [];
     for (let j = 0; j <= lobes; j++) {
       const t = j / lobes;
-      const lx = (t - 0.5) * s * 2.6;
-      const dome = Math.sin(t * Math.PI) * s * 0.52 * (0.75 + hash2(i * 9 + j, 5) * 0.5);
+      const lx = (t - 0.5) * s * wide;
+      // broad, billowing dome — never a pointed peak (a pointed dark
+      // cloud reads as a floating mountain, as the first v4 cover showed)
+      const dome = Math.pow(Math.sin(t * Math.PI), 0.9) * s * 0.5 * tall
+        * (0.82 + hash2(i * 9 + j, 5) * 0.36);
       pts.push([p.x + lx, p.y - dome]);
     }
     const baseY = p.y + s * 0.16;
-    const body = ctx.createLinearGradient(0, p.y - s * 0.6, 0, baseY + s * 0.1);
-    if (stormy) { body.addColorStop(0, 'rgba(88,92,112,0.82)'); body.addColorStop(1, 'rgba(40,44,60,0.88)'); }
-    else if (dusk) { body.addColorStop(0, 'rgba(250,196,150,0.85)'); body.addColorStop(0.55, 'rgba(196,140,140,0.78)'); body.addColorStop(1, 'rgba(96,78,102,0.8)'); }
-    else { body.addColorStop(0, 'rgba(255,253,246,0.9)'); body.addColorStop(1, 'rgba(178,196,214,0.82)'); }
+    const body = ctx.createLinearGradient(0, p.y - s * 0.6 * tall, 0, baseY + s * 0.1);
+    if (isCell) {
+      body.addColorStop(0, dusk ? 'rgba(208,164,154,0.92)' : 'rgba(156,160,182,0.92)');
+      body.addColorStop(0.5, dusk ? 'rgba(142,112,132,0.94)' : 'rgba(112,116,140,0.94)');
+      body.addColorStop(1, 'rgba(76,70,98,0.96)');
+    } else if (stormy) { body.addColorStop(0, 'rgba(88,92,112,0.82)'); body.addColorStop(1, 'rgba(40,44,60,0.88)'); }
+    else if (dusk) { body.addColorStop(0, 'rgba(252,202,152,0.88)'); body.addColorStop(0.55, 'rgba(200,138,138,0.8)'); body.addColorStop(1, 'rgba(92,72,100,0.82)'); }
+    else { body.addColorStop(0, 'rgba(255,253,246,0.92)'); body.addColorStop(1, 'rgba(172,192,212,0.84)'); }
     ctx.fillStyle = body;
     ctx.beginPath();
     ctx.moveTo(pts[0][0], baseY);
@@ -481,22 +553,39 @@ function drawClouds(ctx, cam, state, mission, time) {
       if (j === 0) ctx.quadraticCurveTo(x, y, x + s * 0.22, y + s * 0.06);
       else {
         const [px, py] = pts[j - 1];
-        ctx.quadraticCurveTo(px + s * 0.2, Math.min(py, y) - s * 0.14, x, y + s * 0.04);
+        ctx.quadraticCurveTo(px + s * 0.2, Math.min(py, y) - s * 0.16 * tall, x, y + s * 0.04);
       }
     }
-    ctx.quadraticCurveTo(p.x + s * 1.34, baseY, p.x + s * 1.05, baseY + s * 0.05);
-    ctx.lineTo(p.x - s * 1.05, baseY + s * 0.05);
-    ctx.quadraticCurveTo(p.x - s * 1.34, baseY, pts[0][0], baseY);
+    ctx.quadraticCurveTo(p.x + s * wide * 0.52, baseY, p.x + s * wide * 0.4, baseY + s * 0.05);
+    ctx.lineTo(p.x - s * wide * 0.4, baseY + s * 0.05);
+    ctx.quadraticCurveTo(p.x - s * wide * 0.52, baseY, pts[0][0], baseY);
     ctx.closePath(); ctx.fill();
-    // lit rim along the dome
-    ctx.strokeStyle = dusk ? 'rgba(255,214,160,0.85)' : 'rgba(255,255,252,0.8)';
-    ctx.lineWidth = Math.max(1.2, s * 0.045);
+    // inner shading lobes: darker puffs low, brighter puffs high —
+    // the volume cue that stops clouds reading as flat cut-outs
+    for (let j = 1; j < lobes; j++) {
+      const [x, y] = pts[j];
+      const r = s * (0.16 + hash2(i * 13 + j, 8) * 0.14);
+      ctx.fillStyle = isCell ? 'rgba(24,26,40,0.28)' : dusk ? 'rgba(120,84,104,0.22)' : 'rgba(150,172,198,0.25)';
+      ctx.beginPath(); ctx.ellipse(x, (y + baseY) / 2 + s * 0.06, r * 1.5, r * 0.72, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = isCell ? 'rgba(150,140,160,0.2)' : dusk ? 'rgba(255,222,178,0.34)' : 'rgba(255,255,250,0.4)';
+      ctx.beginPath(); ctx.ellipse(x - r * 0.3, y + r * 0.55, r * 1.15, r * 0.55, 0, 0, 7); ctx.fill();
+    }
+    // lit rim along the dome — fiercest where dark cell meets sunset
+    ctx.strokeStyle = isCell && dusk ? 'rgba(255,186,124,0.8)'
+      : dusk ? 'rgba(255,220,166,0.85)' : 'rgba(255,255,252,0.85)';
+    ctx.lineWidth = Math.max(1.1, s * 0.038);
     ctx.beginPath();
     pts.forEach(([x, y], j) => { if (j === 0) ctx.moveTo(x, y + 2); else ctx.lineTo(x, y + 2); });
     ctx.stroke();
-    // shaded belly
-    ctx.fillStyle = stormy ? 'rgba(28,32,46,0.35)' : 'rgba(90,90,120,0.2)';
-    ctx.beginPath(); ctx.ellipse(p.x, baseY + s * 0.02, s * 1.02, s * 0.13, 0, 0, 7); ctx.fill();
+    // shaded belly; storm cells trail a rain veil
+    ctx.fillStyle = isCell ? 'rgba(20,22,36,0.42)' : stormy ? 'rgba(28,32,46,0.35)' : 'rgba(90,90,120,0.2)';
+    ctx.beginPath(); ctx.ellipse(p.x, baseY + s * 0.02, s * wide * 0.4, s * 0.13, 0, 0, 7); ctx.fill();
+    if (isCell && s > 46) {
+      const veil = ctx.createLinearGradient(0, baseY, 0, baseY + s * 0.85);
+      veil.addColorStop(0, 'rgba(140,154,182,0.26)'); veil.addColorStop(1, 'rgba(140,154,182,0)');
+      ctx.fillStyle = veil;
+      ctx.fillRect(p.x - s * 0.62, baseY, s * 1.24, s * 0.85);
+    }
   }
   // cloud sea pooling in the low valley at dawn/dusk
   if ((mission.timeOfDay > 0.6 || mission.timeOfDay < 0.18) && state.alt < 1050) {
@@ -563,8 +652,21 @@ function drawVillage(ctx, cam, v, pal, time, isTarget, suppliedCount) {
       }
     }
   }
+  // LAST LIGHT made visible: a village you have rescued burns warm —
+  // a pool of lamplight on the snow and every window lit. A village
+  // still waiting sits dim, a few windows only. Keeping the lights
+  // burning is the whole game, so the difference must read at a glance.
+  const vp = cam.project(v.x, shelf, v.z);
+  if (vp && vp.depth < 6200) {
+    const lit = suppliedCount > 0;
+    const poolR = clamp((lit ? 340 : 170) * vp.scale, 6, 190);
+    const pool = ctx.createRadialGradient(vp.x, vp.y, 2, vp.x, vp.y, poolR);
+    pool.addColorStop(0, lit ? 'rgba(255,196,110,0.34)' : 'rgba(255,196,110,0.1)');
+    pool.addColorStop(1, 'rgba(255,196,110,0)');
+    ctx.fillStyle = pool;
+    ctx.beginPath(); ctx.ellipse(vp.x, vp.y, poolR, poolR * 0.34, 0, 0, 7); ctx.fill();
+  }
   // houses: 3D boxes with two roof planes, chimneys, lit windows.
-  // A village you have supplied burns brighter — your deliveries show.
   const houses = villageHouses(v)
     .map((house) => ({ house, p: cam.project(house.x, terrainHeight(house.x, house.z), house.z) }))
     .filter((e) => e.p && e.p.depth < 5600)
@@ -606,10 +708,16 @@ function drawVillage(ctx, cam, v, pal, time, isTarget, suppliedCount) {
         ctx.fill();
       }
     }
-    const glow = suppliedCount > 0 ? 1 : 0.82;
-    ctx.fillStyle = `rgba(255,205,110,${0.95 * glow})`;
+    const rescued = suppliedCount > 0;
+    if (rescued && bw > 6) { // lamplight halo spilling from the windows
+      ctx.fillStyle = 'rgba(255,196,110,0.22)';
+      ctx.beginPath(); ctx.ellipse(p.x, p.y - bh * 0.5, bw * 0.85, bh * 0.62, 0, 0, 7); ctx.fill();
+    }
+    ctx.fillStyle = rescued ? 'rgba(255,214,130,1)' : 'rgba(255,205,110,0.55)';
     ctx.fillRect(p.x - bw * 0.3, p.y - bh * 0.64, Math.max(1, bw * 0.17), Math.max(1, bh * 0.24));
-    ctx.fillRect(p.x + bw * 0.13, p.y - bh * 0.64, Math.max(1, bw * 0.17), Math.max(1, bh * 0.24));
+    if (rescued || hash2(house.x, house.z) > 0.45) {
+      ctx.fillRect(p.x + bw * 0.13, p.y - bh * 0.64, Math.max(1, bw * 0.17), Math.max(1, bh * 0.24));
+    }
     if (bw > 10) { // door
       ctx.fillStyle = '#3d2c24';
       ctx.fillRect(p.x - bw * 0.07, p.y - bh * 0.42, bw * 0.14, bh * 0.42);
@@ -848,15 +956,17 @@ export function drawCockpitFrame(ctx, w, h, state, time) {
   if (state.throttle > 0.04) {
     const px = w / 2, py = h * 0.54;
     ctx.save();
-    ctx.globalAlpha = 0.02 + state.throttle * 0.03;
+    // v4: barely-there blur — the v3 disc read as dark circles drawn
+    // on the glass and stole the view of the ring
+    ctx.globalAlpha = 0.012 + state.throttle * 0.018;
     ctx.fillStyle = '#20242a';
-    ctx.beginPath(); ctx.ellipse(px, py, 215, 205, 0, 0, 7); ctx.fill();
-    ctx.globalAlpha = 0.13;
-    ctx.strokeStyle = '#14171c'; ctx.lineWidth = 20;
+    ctx.beginPath(); ctx.ellipse(px, py, 190, 182, 0, 0, 7); ctx.fill();
+    ctx.globalAlpha = 0.05;
+    ctx.strokeStyle = '#14171c'; ctx.lineWidth = 11;
     const a0 = time * 22 % (Math.PI * 2);
     for (let i = 0; i < 3; i++) {
       ctx.beginPath();
-      ctx.arc(px, py, 200, a0 + i * 2.1, a0 + i * 2.1 + 0.7);
+      ctx.arc(px, py, 178, a0 + i * 2.1, a0 + i * 2.1 + 0.55);
       ctx.stroke();
     }
     ctx.restore();
@@ -881,44 +991,77 @@ export function drawCockpitFrame(ctx, w, h, state, time) {
   ctx.closePath(); ctx.fill();
   ctx.strokeStyle = 'rgba(216,178,92,0.5)'; ctx.lineWidth = 1.6;
   ctx.beginPath(); ctx.moveTo(w * 0.13, h * 0.695); ctx.lineTo(w * 0.87, h * 0.695); ctx.stroke();
+  // v4 panel depth: a shadowed recess under the glareshield lip, side
+  // cheeks falling into shade, and a warm bounce along the bottom, so
+  // the instruments sit IN the airframe rather than on a flat board
+  const recess = ctx.createLinearGradient(0, h * 0.72, 0, h * 0.8);
+  recess.addColorStop(0, 'rgba(6,9,14,0.55)'); recess.addColorStop(1, 'rgba(6,9,14,0)');
+  ctx.fillStyle = recess;
+  ctx.fillRect(w * 0.14, h * 0.72, w * 0.72, h * 0.08);
+  const cheekL = ctx.createLinearGradient(0, 0, w * 0.16, 0);
+  cheekL.addColorStop(0, 'rgba(6,9,14,0.6)'); cheekL.addColorStop(1, 'rgba(6,9,14,0)');
+  ctx.fillStyle = cheekL; ctx.fillRect(0, h * 0.6, w * 0.16, h * 0.4);
+  const cheekR = ctx.createLinearGradient(w, 0, w * 0.84, 0);
+  cheekR.addColorStop(0, 'rgba(6,9,14,0.6)'); cheekR.addColorStop(1, 'rgba(6,9,14,0)');
+  ctx.fillStyle = cheekR; ctx.fillRect(w * 0.84, h * 0.6, w * 0.16, h * 0.4);
+  const bounce = ctx.createLinearGradient(0, h * 0.92, 0, h);
+  bounce.addColorStop(0, 'rgba(255,180,120,0)'); bounce.addColorStop(1, 'rgba(255,180,120,0.1)');
+  ctx.fillStyle = bounce; ctx.fillRect(0, h * 0.92, w, h * 0.08);
+  // panel screws at the corners of the instrument field
+  ctx.fillStyle = '#8d99a8';
+  for (const [sx, sy] of [[0.155, 0.745], [0.845, 0.745], [0.155, 0.965], [0.845, 0.965]]) {
+    ctx.beginPath(); ctx.arc(w * sx, h * sy, 3, 0, 7); ctx.fill();
+    ctx.strokeStyle = 'rgba(16,20,28,0.85)'; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(w * sx - 2.2, h * sy); ctx.lineTo(w * sx + 2.2, h * sy); ctx.stroke();
+  }
 
-  // windshield posts with rivets
+  // windshield posts with rivets — bevelled in v4: dark body, lit edge
+  // toward the glass, shadow edge away from it, so they read as metal
   const post = (x0, y0, x1, y1, width) => {
-    ctx.strokeStyle = '#1b212b'; ctx.lineWidth = width; ctx.lineCap = 'round';
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#11161f'; ctx.lineWidth = width + 3;
     ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
-    ctx.strokeStyle = 'rgba(150,164,182,0.35)'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(x0 - width * 0.22, y0); ctx.lineTo(x1 - width * 0.22, y1); ctx.stroke();
-    ctx.fillStyle = '#9aa6b4';
+    ctx.strokeStyle = '#232c39'; ctx.lineWidth = width;
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    ctx.strokeStyle = 'rgba(178,194,214,0.55)'; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.moveTo(x0 - width * 0.3, y0); ctx.lineTo(x1 - width * 0.3, y1); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,196,140,0.28)'; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(x0 + width * 0.32, y0); ctx.lineTo(x1 + width * 0.32, y1); ctx.stroke();
+    ctx.fillStyle = '#aeb9c6';
     for (let i = 1; i <= 6; i++) {
       const t = i / 7;
       ctx.beginPath(); ctx.arc(lerp(x0, x1, t), lerp(y0, y1, t), 2.1, 0, 7); ctx.fill();
+      ctx.fillStyle = 'rgba(20,26,36,0.8)';
+      ctx.beginPath(); ctx.arc(lerp(x0, x1, t) + 0.8, lerp(y0, y1, t) + 0.8, 1, 0, 7); ctx.fill();
+      ctx.fillStyle = '#aeb9c6';
     }
   };
-  post(w * 0.045, h * 0.72, w * 0.19, -10, 30);
-  post(w * 0.955, h * 0.72, w * 0.81, -10, 30);
-  // twin slim posts flank the centre: the target ring is never hidden
-  post(w * 0.405, h * 0.705, w * 0.435, -10, 11);
-  post(w * 0.595, h * 0.705, w * 0.565, -10, 11);
+  post(w * 0.045, h * 0.72, w * 0.19, -10, 27);
+  post(w * 0.955, h * 0.72, w * 0.81, -10, 27);
+  // twin slim posts flank the centre, pushed wider and thinner in v4:
+  // the target ring is never hidden behind the frame
+  post(w * 0.385, h * 0.705, w * 0.42, -10, 8);
+  post(w * 0.615, h * 0.705, w * 0.58, -10, 8);
   // top frame
   ctx.fillStyle = '#1b212b';
   ctx.fillRect(0, 0, w, 16);
   ctx.fillStyle = '#9aa6b4';
   for (let x = 26; x < w; x += 52) { ctx.beginPath(); ctx.arc(x, 8, 2, 0, 7); ctx.fill(); }
 
-  // glass: only faint edge sheens near the posts, centre stays clear
+  // glass (v4): no translucent rectangles. Only hairline reflections
+  // hugging the posts and a faint diagonal streak that follows the
+  // pane angle, so the centre — and the target ring — stays clear.
   ctx.save();
-  const sheen = (x0, x1) => {
-    const g = ctx.createLinearGradient(x0, 0, x1, 0);
-    g.addColorStop(0, 'rgba(234,244,255,0)');
-    g.addColorStop(0.5, 'rgba(234,244,255,0.05)');
-    g.addColorStop(1, 'rgba(234,244,255,0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.moveTo(x0, 0); ctx.lineTo(x1, 0); ctx.lineTo(x1 - w * 0.05, h * 0.7); ctx.lineTo(x0 - w * 0.05, h * 0.7);
-    ctx.closePath(); ctx.fill();
+  ctx.lineCap = 'round';
+  const streak = (x0, y0, x1, y1, width, alpha) => {
+    ctx.strokeStyle = `rgba(234,244,255,${alpha})`;
+    ctx.lineWidth = width;
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
   };
-  sheen(w * 0.2, w * 0.3);
-  sheen(w * 0.72, w * 0.8);
+  streak(w * 0.225, h * 0.06, w * 0.17, h * 0.52, 5, 0.13);
+  streak(w * 0.245, h * 0.06, w * 0.2, h * 0.4, 2.2, 0.1);
+  streak(w * 0.775, h * 0.06, w * 0.83, h * 0.52, 5, 0.11);
+  streak(w * 0.755, h * 0.06, w * 0.8, h * 0.4, 2.2, 0.09);
   ctx.restore();
 
   // compass ball on the glareshield
@@ -943,11 +1086,18 @@ export function drawCockpitFrame(ctx, w, h, state, time) {
   ctx.beginPath(); ctx.moveTo(w * 0.5, h * 1.02); ctx.lineTo(yokeX, yokeY + 26); ctx.stroke();
   ctx.save();
   ctx.translate(yokeX, yokeY); ctx.rotate(state.roll * 0.85);
+  // soft shadow the wheel casts on the panel behind it
+  ctx.strokeStyle = 'rgba(5,8,12,0.45)'; ctx.lineWidth = 15;
+  ctx.beginPath(); ctx.arc(5, 9, 62, Math.PI * 0.95, Math.PI * 2.05); ctx.stroke();
   ctx.strokeStyle = '#171c24'; ctx.lineWidth = 13;
   ctx.beginPath(); ctx.arc(0, 0, 62, Math.PI * 0.95, Math.PI * 2.05); ctx.stroke();
-  ctx.strokeStyle = 'rgba(160,176,196,0.4)'; ctx.lineWidth = 2.4;
+  ctx.strokeStyle = 'rgba(190,206,226,0.55)'; ctx.lineWidth = 2.6;
   ctx.beginPath(); ctx.arc(0, 0, 68, Math.PI * 1.05, Math.PI * 1.95); ctx.stroke();
-  ctx.fillStyle = '#232a35';
+  ctx.strokeStyle = 'rgba(255,196,140,0.3)'; ctx.lineWidth = 1.8;
+  ctx.beginPath(); ctx.arc(0, 0, 56, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke();
+  const hubGrad = ctx.createLinearGradient(0, -16, 0, 18);
+  hubGrad.addColorStop(0, '#39434f'); hubGrad.addColorStop(0.45, '#232a35'); hubGrad.addColorStop(1, '#141a22');
+  ctx.fillStyle = hubGrad;
   ctx.beginPath(); ctx.roundRect(-34, -15, 68, 32, 9); ctx.fill();
   ctx.strokeStyle = 'rgba(216,178,92,0.65)'; ctx.lineWidth = 1.6;
   ctx.beginPath(); ctx.roundRect(-34, -15, 68, 32, 9); ctx.stroke();
@@ -959,7 +1109,11 @@ export function drawCockpitFrame(ctx, w, h, state, time) {
 
   // throttle quadrant: lever travels with actual throttle
   const qx = w * 0.585, qy = h * 0.9;
-  ctx.fillStyle = '#1d242f';
+  ctx.fillStyle = 'rgba(5,8,12,0.45)';
+  ctx.beginPath(); ctx.roundRect(qx - 47, qy - 80, 104, 128, 12); ctx.fill();
+  const quadGrad = ctx.createLinearGradient(qx - 52, qy - 88, qx + 52, qy + 40);
+  quadGrad.addColorStop(0, '#2c3542'); quadGrad.addColorStop(0.5, '#1d242f'); quadGrad.addColorStop(1, '#121822');
+  ctx.fillStyle = quadGrad;
   ctx.beginPath(); ctx.roundRect(qx - 52, qy - 88, 104, 128, 12); ctx.fill();
   ctx.strokeStyle = 'rgba(216,178,92,0.55)'; ctx.lineWidth = 1.6;
   ctx.beginPath(); ctx.roundRect(qx - 52, qy - 88, 104, 128, 12); ctx.stroke();
