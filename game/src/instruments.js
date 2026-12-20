@@ -137,13 +137,17 @@ export function drawHud(ctx, view) {
     const alpha = edge > 36 ? 1 - (edge - 36) / 8 : 1;
     const label = hd % 90 === 0 ? compassPoint(hd) : String(Math.round(hd / 10)).padStart(2, '0');
     ctx.save(); ctx.globalAlpha = alpha;
-    text(ctx, label, x, 34, hd % 90 === 0 ? 16 : 12.5, hd % 90 === 0 ? GOLD : 'rgba(243,230,200,0.75)', 'center', 700);
-    ctx.fillStyle = 'rgba(243,230,200,0.6)'; ctx.fillRect(x - 0.8, 48, 1.6, 7);
+    text(ctx, label, x, 39, hd % 90 === 0 ? 16 : 12.5, hd % 90 === 0 ? GOLD : 'rgba(243,230,200,0.75)', 'center', 700);
+    ctx.fillStyle = 'rgba(243,230,200,0.6)'; ctx.fillRect(x - 0.8, 51, 1.6, 6);
     ctx.restore();
   }
   ctx.restore();
+  // v6: smaller lubber triangle with a dark outline, lifted clear of
+  // the cardinal letters so E/W/N/S never touch it.
   ctx.fillStyle = '#ffd76a';
-  ctx.beginPath(); ctx.moveTo(w / 2 - 8, 16); ctx.lineTo(w / 2 + 8, 16); ctx.lineTo(w / 2, 28); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(10,14,20,0.85)'; ctx.lineWidth = 1.4;
+  ctx.beginPath(); ctx.moveTo(w / 2 - 6.5, 15); ctx.lineTo(w / 2 + 6.5, 15); ctx.lineTo(w / 2, 25); ctx.closePath();
+  ctx.fill(); ctx.stroke();
   text(ctx, `${String(Math.round(deg)).padStart(3, '0')}°`, w / 2, 76, 15, INK, 'center', 700);
 
   // bottom instrument cluster (clear margin above the screen edge;
@@ -288,14 +292,23 @@ export function drawMinimap(ctx, view, x, y, size) {
   const midCanyon = { x: (from.x + target.x) / 2 + 500, z: (from.z + target.z) / 2 };
   const midRidge = { x: (from.x + target.x) / 2 + 2600, z: (from.z + target.z) / 2 };
   const drawRoute = (mid, chosen, color) => {
-    ctx.strokeStyle = color; ctx.lineWidth = chosen ? 3.4 : 1.8;
-    ctx.setLineDash(chosen ? [] : [6, 6]);
-    ctx.beginPath(); ctx.moveTo(px(from.x), pz(from.z));
-    ctx.quadraticCurveTo(px(mid.x), pz(mid.z), px(target.x), pz(target.z)); ctx.stroke();
+    // v6: unchosen routes get a dark casing under brighter, longer
+    // dashes so the RIDGE alternative stays readable over relief.
+    const path = () => {
+      ctx.beginPath(); ctx.moveTo(px(from.x), pz(from.z));
+      ctx.quadraticCurveTo(px(mid.x), pz(mid.z), px(target.x), pz(target.z));
+    };
+    if (!chosen) {
+      ctx.strokeStyle = 'rgba(8,12,18,0.72)'; ctx.lineWidth = 4.6;
+      ctx.setLineDash([9, 6]); path(); ctx.stroke();
+    }
+    ctx.strokeStyle = color; ctx.lineWidth = chosen ? 3.6 : 2.7;
+    ctx.setLineDash(chosen ? [] : [9, 6]);
+    path(); ctx.stroke();
     ctx.setLineDash([]);
   };
-  drawRoute(midCanyon, route === 'canyon', route === 'canyon' ? '#ffd76a' : 'rgba(255,215,106,0.5)');
-  drawRoute(midRidge, route === 'ridge', route === 'ridge' ? '#8fd0c9' : 'rgba(143,208,201,0.5)');
+  drawRoute(midCanyon, route === 'canyon', route === 'canyon' ? '#ffd76a' : 'rgba(255,215,106,0.88)');
+  drawRoute(midRidge, route === 'ridge', route === 'ridge' ? '#8fd0c9' : 'rgba(143,224,214,0.92)');
   // villages
   for (const v of view.villages) {
     ctx.fillStyle = v.id === target.id ? '#ffd76a' : v.id === from.id ? '#f3e6c8' : 'rgba(243,230,200,0.55)';

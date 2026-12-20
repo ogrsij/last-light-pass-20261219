@@ -1,13 +1,12 @@
-// render3d.js — LAST LIGHT's valley renderer (v5 visual polish).
+// render3d.js — LAST LIGHT's valley renderer (v6 visual polish).
 // Intentionally designed low-poly, not attempted photorealism: warm
 // last-light against dark storm cloud is the game's visual signature.
-// v5 fixes what v4's screenshots still showed: clouds built from soft
-// overlapping puffs with scalloped, irregular bases (no flat black
-// underside, no floating-rock silhouette), sunset warmth pushed
-// against colder, darker storm air, forest / rock / snow / river
-// colours pulled further apart, a genuinely meandering river with
-// banks and pools, and a cockpit with no translucent rectangles or
-// glass streaks anywhere in the view. Seamless two-ring terrain,
+// v6 answers the v5 review: clouds are one continuous shaded mass
+// (gradient puffs fused by a shared underlay, no soap-bubble circle
+// boundaries), and the ground families are pulled decisively apart —
+// saturated forest green, warm orange-brown rock, blue-white snow,
+// blue river — with near / mid / far saturation and brightness steps
+// so the valley gains aerial depth. Seamless two-ring terrain,
 // strata rock, snowfields, 3D villages with lit windows, and a rear
 // three-quarter rescue aeroplane whose direction reads at a glance.
 // No library, no assets: the world you see is the world you hit.
@@ -104,19 +103,23 @@ function terrainColor(height, slope, x, z, sunDot, timeOfDay) {
   // strata, forest deep saturated green, meadow yellow-green. v4's
   // families sat too close and merged into one khaki wash.
   const snowLine = 1120 + hash2(Math.floor(x / 300), Math.floor(z / 300)) * 280;
-  if (height > snowLine && slope < 1.0) c = [248, 251, 255];
-  else if (height > snowLine - 140 && slope < 0.55) c = [214, 228, 246]; // snow patches
-  else if (slope > 1.05) c = [138 * strata, 108 * strata, 88 * strata];
-  else if (height > 1000) c = slope > 0.55 ? [156 * strata, 130 * strata, 108 * strata] : [74, 108, 66];
-  else if (height > 640) c = slope > 0.65 ? [122 * strata, 104 * strata, 76 * strata] : [26, 84, 44];
-  else if (height > 300) c = slope > 0.8 ? [108, 96, 66] : [20, 76, 38];
-  else if (height > 150) c = [38, 106, 48];
-  else c = [76, 138, 62];
-  if (height < 150 && Math.abs(x - riverCentre(z)) < 300) c = [158, 160, 88]; // meadow banks
-  // Altitude tint — high ground cools toward blue-grey, the valley
-  // floor stays warm, so depth reads even before fog is applied.
-  const cool = clamp((height - 500) / 1100, 0, 0.38);
-  c = [c[0] * (1 - cool * 0.6), c[1] * (1 - cool * 0.2), c[2] * (1 + cool * 0.55)];
+  // v6: decisive family separation. v5 still read brown/grey overall
+  // because rock covered too much slope and forest sat desaturated.
+  // Forest now wins on gentler slopes at every height, rock is warm
+  // orange-brown, snow is blue-white, meadow is yellow-green.
+  if (height > snowLine && slope < 1.05) c = [232, 242, 255];
+  else if (height > snowLine - 170 && slope < 0.6) c = [196, 218, 248]; // snow patches
+  else if (slope > 1.18) c = [168 * strata, 112 * strata, 74 * strata]; // warm rock
+  else if (height > 1000) c = slope > 0.72 ? [178 * strata, 132 * strata, 92 * strata] : [52, 110, 58];
+  else if (height > 640) c = slope > 0.85 ? [152 * strata, 112 * strata, 70 * strata] : [18, 96, 42];
+  else if (height > 300) c = slope > 0.95 ? [140, 108, 66] : [14, 88, 36];
+  else if (height > 150) c = [30, 118, 44];
+  else c = [72, 156, 58];
+  if (height < 150 && Math.abs(x - riverCentre(z)) < 300) c = [168, 172, 82]; // meadow banks
+  // Altitude tint kept gentle in v6 so it cools snow without greying
+  // the forest and rock families back together.
+  const cool = clamp((height - 700) / 1100, 0, 0.3);
+  c = [c[0] * (1 - cool * 0.45), c[1] * (1 - cool * 0.12), c[2] * (1 + cool * 0.6)];
   const warm = timeOfDay > 0.6 ? 1.18 : timeOfDay < 0.2 ? 1.08 : 1.0;
   // Wider light range — sunlit faces glow, shadow faces fall deep,
   // but the floor is lifted a touch so shadow forest stays green,
@@ -379,8 +382,19 @@ function drawTerrainRing(ctx, cam, state, step, radius, innerSkip, pal, sunVec, 
     // Two triangles with slightly different light: facets read as
     // intentional low-poly planes, never as a spreadsheet grid.
     const base = terrainColor(hMid, slope, x + step / 2, z + step / 2, sunDot, timeOfDay);
+    // v6 aerial depth: near ground keeps full saturation and contrast,
+    // mid ground cools and softens, far ground pales toward the fog.
+    // The step is continuous with depth so no band edge ever shows.
+    const depthT = clamp((q.depth - 700) / 5200, 0, 1);
+    const grey = (base[0] + base[1] + base[2]) / 3;
+    const satKeep = 1 - depthT * 0.42;
+    const depthBase = base.map((v, i) => {
+      const desat = grey + (v - grey) * satKeep;
+      const coolShift = i === 2 ? depthT * 26 : i === 0 ? -depthT * 14 : depthT * 4;
+      return clamp(Math.round(desat * (1 - depthT * 0.1) + coolShift), 0, 255);
+    });
     const tri = (a, b, c, shadeF) => {
-      ctx.fillStyle = fogMix(base.map((v) => clamp(Math.round(v * shadeF), 0, 255)), pal.fog, fogF);
+      ctx.fillStyle = fogMix(depthBase.map((v) => clamp(Math.round(v * shadeF), 0, 255)), pal.fog, fogF);
       ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.lineTo(c.x, c.y);
       ctx.closePath(); ctx.fill();
     };
@@ -452,7 +466,7 @@ function drawRiver(ctx, cam, state, time, pal) {
     if (!wa.left || !wa.right || !wb.left || !wb.right) continue;
     const glint = 0.5 + 0.5 * Math.sin(time * 1.6 + z * 0.018);
     // shallows: pale teal; the colour deepens toward the channel
-    ctx.fillStyle = `rgba(${64 + glint * 46},${140 + glint * 44},${158 + glint * 40},0.94)`;
+    ctx.fillStyle = `rgba(${38 + glint * 40},${128 + glint * 48},${196 + glint * 42},0.95)`;
     ctx.beginPath();
     ctx.moveTo(wa.left.x, wa.left.y); ctx.lineTo(wa.right.x, wa.right.y);
     ctx.lineTo(wb.right.x, wb.right.y); ctx.lineTo(wb.left.x, wb.left.y);
@@ -638,16 +652,24 @@ function drawClouds(ctx, cam, state, mission, time) {
   // transmitted through the upper puffs at dusk. Storm cells stay
   // tall, cold and dark; fair domes stay bright and warm.
   const puff = (x, y, rx, ry, rgb, alpha) => {
-    // two or three nested ellipses fake a soft edge without the cost
-    // of a radial gradient per puff
-    const layers = rx > 78 ? 3 : 2;
-    for (let k = 0; k < layers; k++) {
-      const f = 1 - k * 0.3;
-      ctx.fillStyle = `rgba(${rgb},${(alpha * (k === 0 ? 0.34 : k === 1 ? 0.42 : 0.55)).toFixed(3)})`;
-      ctx.beginPath();
-      ctx.ellipse(x, y, rx * f, ry * f, 0, 0, 7);
-      ctx.fill();
-    }
+    // v6: one radial-gradient ellipse per puff. v5's nested hard-edged
+    // ellipses left every puff's circular boundary visible, so clouds
+    // read as a cluster of translucent soap bubbles. A gradient that
+    // reaches zero alpha at the rim has no boundary to see; overlapping
+    // puffs fuse into a single shaded mass.
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(1, Math.max(0.12, ry / Math.max(1, rx)));
+    const g = ctx.createRadialGradient(0, -rx * 0.18, rx * 0.08, 0, 0, rx);
+    g.addColorStop(0, `rgba(${rgb},${(alpha * 0.92).toFixed(3)})`);
+    g.addColorStop(0.55, `rgba(${rgb},${(alpha * 0.62).toFixed(3)})`);
+    g.addColorStop(0.85, `rgba(${rgb},${(alpha * 0.24).toFixed(3)})`);
+    g.addColorStop(1, `rgba(${rgb},0)`);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, rx, 0, 7);
+    ctx.fill();
+    ctx.restore();
   };
   const cells = [];
   for (let i = 0; i < 22; i++) {
@@ -675,6 +697,10 @@ function drawClouds(ctx, cam, state, mission, time) {
       : dusk ? ['255,218,172', '238,170,148', '164,116,134', '118,86,112', '255,234,186']
       : ['255,254,248', '230,240,250', '182,200,222', '152,176,204', '255,255,252'];
     const alpha = (isStreak ? 0.5 : isCell ? 0.95 : 0.9) * fade;
+    // v6 shared underlay: one broad soft mass beneath all rows fuses
+    // the puffs into a single cloud body before detail is added.
+    puff(p.x, p.y - s * tall * 0.14, s * wide * 0.62, s * tall * 0.52, pal[1], alpha * 0.85);
+    puff(p.x, p.y + s * 0.08, s * wide * 0.58, s * 0.34, pal[2], alpha * 0.8);
     const topPuffs = [];
     // base row: the scalloped underside. Each puff hangs to its own
     // depth, so the bottom edge is a row of soft lobes, never a line.

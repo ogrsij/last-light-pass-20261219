@@ -737,7 +737,11 @@ function drawDebrief(dt) {
     ctx.save(); ctx.font = '700 12.5px Arial, sans-serif';
     const tw = ctx.measureText(v.name).width; ctx.restore();
     const lx = clamp(gx(v.x), 784 + tw / 2, 1092 - tw / 2);
-    const ly = clamp(v.id === to.id ? gz(v.z) - 20 : gz(v.z) + 20, 238, 404);
+    // v6: when the touchdown marker lands beside the destination dot,
+    // push its label further clear so marker, dot and name never stack.
+    const tdNear = r.touchdown && r.touchdown.x != null
+      && Math.hypot(gx(r.touchdown.x) - gx(v.x), gz(r.touchdown.z) - gz(v.z)) < 34;
+    const ly = clamp(v.id === to.id ? gz(v.z) - (tdNear ? 34 : 20) : gz(v.z) + 20, 238, 404);
     ctx.fillStyle = 'rgba(10,14,20,0.72)';
     ctx.beginPath(); ctx.roundRect(lx - tw / 2 - 5, ly - 9, tw + 10, 18, 5); ctx.fill();
     text(ctx, v.name, lx, ly, 12.5, v.id === to.id ? GOLD : INK, 'center', 700, 'Arial, sans-serif');
