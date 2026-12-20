@@ -5,7 +5,7 @@
 // every landing. Chase and cockpit cameras, keyboard, mouse and touch.
 
 import { MISSIONS, VILLAGES, villageById, URGENCY_COLORS } from './missions.js';
-import { terrainHeight, runwayEnds, runwayFrame, villageShelf, valleyCentre } from './world.js';
+import { terrainHeight, runwayEnds, runwayFrame, villageShelf, valleyCentre, riverCentre } from './world.js';
 import { newFlightState, stepFlight, headingDeg, AIRCRAFT } from './flightPhysics.js';
 import { windVector, stormState, planRoutes, fuelPrediction } from './stormFront.js';
 import { drawScene } from './render3d.js';
@@ -509,7 +509,7 @@ function drawMenu(dt) {
   text(ctx, `Wind ${m.windFrom}° / ${Math.round(m.wind * 1.94)} kt   ·   Fuel ${m.fuel}%   ·   Reward ${m.reward} cr`, 744, 366, 15.5, INK, 'left', 600);
   text(ctx, (career.supplied[m.to] ? `${villageById(m.to).name}: supplied ${career.supplied[m.to]}×` : `${villageById(m.to).name}: still waiting`), 744, 392, 15, '#8fb996', 'left', 600);
   if (m.timeLimit) text(ctx, `Time limit ${Math.floor(m.timeLimit / 60)}:${String(m.timeLimit % 60).padStart(2, '0')}`, 744, 416, 15.5, '#ff8a75', 'left', 700);
-  button(908, 394, 280, 42, selected < career.unlocked ? 'PLAN THE ROUTE  →' : 'LOCKED', () => { mission = m; screen = 'route'; },
+  button(936, 394, 252, 42, selected < career.unlocked ? 'PLAN THE ROUTE  →' : 'LOCKED', () => { mission = m; screen = 'route'; },
     { primary: true, disabled: selected >= career.unlocked });
 
   panel(ctx, 716, 462, 500, 178);
@@ -684,7 +684,17 @@ function drawDebrief(dt) {
   const gz = (wz) => 404 - (wz - minZ) / Math.max(1, maxZ - minZ) * 168;
   ctx.save();
   ctx.beginPath(); ctx.roundRect(776, 220, 324, 196, 8); ctx.clip();
-  ctx.fillStyle = 'rgba(20,28,38,0.65)'; ctx.fillRect(776, 220, 324, 196);
+  ctx.fillStyle = 'rgba(20,28,38,0.65)';
+  ctx.beginPath(); ctx.roundRect(776, 220, 324, 196, 8); ctx.fill();
+  // the river winding through the recorder chart, under the track
+  ctx.strokeStyle = 'rgba(110,196,220,0.55)'; ctx.lineWidth = 2;
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath();
+  for (let wz = minZ - 400; wz <= maxZ + 400; wz += 360) {
+    const rx = gx(riverCentre(wz)), rz = gz(wz);
+    if (wz === minZ - 400) ctx.moveTo(rx, rz); else ctx.lineTo(rx, rz);
+  }
+  ctx.stroke();
   ctx.strokeStyle = 'rgba(216,178,92,0.35)'; ctx.setLineDash([4, 5]);
   ctx.beginPath(); ctx.moveTo(gx(from.x), gz(from.z)); ctx.lineTo(gx(to.x), gz(to.z)); ctx.stroke();
   ctx.setLineDash([]);
@@ -747,25 +757,34 @@ function drawDebrief(dt) {
   traces.forEach(([label, color, fn, range], ti) => {
     const ty = 436 + ti * 26;
     text(ctx, label, 784, ty + 7, 9.5, color, 'left', 800, 'Arial, sans-serif');
+    // v5: the graph ends at x=988 and the value column is right-
+    // aligned at 1096, so the trace's right end can never run under
+    // the max/avg text the way it did in v4. Clear air between them.
     ctx.save();
     ctx.fillStyle = 'rgba(20,28,38,0.8)';
-    ctx.beginPath(); ctx.roundRect(842, ty, 178, 15, 4); ctx.fill();
+    ctx.beginPath(); ctx.roundRect(842, ty, 146, 15, 4); ctx.fill();
     if (r.path.length > 1) {
       if (label === 'SPD km/h') { // dashed average line under the trace
         const ay = ty + 13 - clamp(spdAvg / 3.6 / 80, 0, 1) * 11;
         ctx.strokeStyle = 'rgba(255,215,106,0.45)'; ctx.lineWidth = 1;
         ctx.setLineDash([3, 3]);
-        ctx.beginPath(); ctx.moveTo(844, ay); ctx.lineTo(1018, ay); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(844, ay); ctx.lineTo(986, ay); ctx.stroke();
         ctx.setLineDash([]);
       }
       ctx.strokeStyle = color; ctx.lineWidth = 1.9;
       ctx.beginPath();
       r.path.forEach((pt, i) => {
-        const x = 844 + i / (r.path.length - 1) * 174;
+        const x = 844 + i / (r.path.length - 1) * 142;
         const yy = ty + 13 - clamp(fn(pt), 0, 1) * 11;
         if (i === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
       });
       ctx.stroke();
+      // end-of-trace dot, inside the graph frame
+      const lastPt = r.path[r.path.length - 1];
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(986, ty + 13 - clamp(fn(lastPt), 0, 1) * 11, 2.6, 0, 7);
+      ctx.fill();
     }
     ctx.restore();
     text(ctx, range, 1096, ty + 7, 10, color, 'right', 700, 'Arial, sans-serif');

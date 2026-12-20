@@ -13,6 +13,23 @@ export function valleyCentre(z) {
   return Math.sin(z * 0.00021) * 1500 + Math.sin(z * 0.00053 + 1.7) * 650;
 }
 
+// v5: the river itself meanders inside the valley floor on a shorter
+// wavelength than the valley, so the water reads as a winding river
+// with bends and oxbow-like curves, never a straight ribbon laid down
+// the middle. Renderer and charts share this one centre line.
+export function riverCentre(z) {
+  return valleyCentre(z)
+    + Math.sin(z * 0.0016 + 0.6) * 210
+    + Math.sin(z * 0.0041 + 2.1) * 74;
+}
+
+// River half-width breathes along its length: pools widen, riffles
+// narrow, so the water surface never has a constant engineered width.
+export function riverHalfWidth(z) {
+  return 30 + 17 * (0.5 + 0.5 * Math.sin(z * 0.0011 + 1.2))
+    + 7 * Math.sin(z * 0.0053);
+}
+
 function ridgeNoise(x, z) {
   // Layered ridged noise, cheap and fully deterministic.
   let h = 0, amp = 1, fx = 0.00045, fz = 0.00038;

@@ -3,9 +3,12 @@
 // fuel bar with the arrival prediction beside it; airframe damage by
 // part; wind, storm and mission state. Everything the pilot must
 // decide with is on screen, sized to read at a glance when shrunk.
+// v5: the chart shows the country itself — cached mountain relief,
+// the meandering river, the storm danger area — under the routes.
 
 import { headingDeg, compassPoint } from './flightPhysics.js';
 import { URGENCY_COLORS } from './missions.js';
+import { terrainHeight, riverCentre } from './world.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const INK = '#f3e6c8';
@@ -130,8 +133,8 @@ export function drawHud(ctx, view) {
     // v4: never draw a half-cut number at the tape's edge — labels fade
     // out and vanish before the frame instead of clipping mid-digit
     const edge = Math.abs(rel);
-    if (edge > 47) continue;
-    const alpha = edge > 38 ? 1 - (edge - 38) / 9 : 1;
+    if (edge > 44) continue;
+    const alpha = edge > 36 ? 1 - (edge - 36) / 8 : 1;
     const label = hd % 90 === 0 ? compassPoint(hd) : String(Math.round(hd / 10)).padStart(2, '0');
     ctx.save(); ctx.globalAlpha = alpha;
     text(ctx, label, x, 34, hd % 90 === 0 ? 16 : 12.5, hd % 90 === 0 ? GOLD : 'rgba(243,230,200,0.75)', 'center', 700);
@@ -217,17 +220,67 @@ export function drawHud(ctx, view) {
   text(ctx, target.name.toUpperCase(), ax, 112, 11.5, GOLD, 'center', 800);
 }
 
+// Mountain relief for the chart, rendered once per chart size into
+// an offscreen canvas (the country does not move), then blitted
+// under the routes each frame — full terrain read at no frame cost.
+const reliefCache = new Map();
+function chartRelief(size) {
+  const key = Math.round(size);
+  if (reliefCache.has(key)) return reliefCache.get(key);
+  const c = document.createElement('canvas');
+  c.width = key; c.height = key;
+  const g = c.getContext('2d');
+  const scale = size / 17000;
+  const cells = 92;
+  const cell = size / cells;
+  for (let i = 0; i < cells; i++) for (let j = 0; j < cells; j++) {
+    // invert the chart projection for this cell's centre
+    const wx = 400 + ((i + 0.5) * cell - size / 2) / scale;
+    const wz = (size - 14 - (j + 0.5) * cell) / scale;
+    const hgt = terrainHeight(wx, wz);
+    // muted hypsometric tints: valley green, forest, rock, snow —
+    // dark enough that routes and labels stay the brightest things
+    g.fillStyle = hgt > 1420 ? 'rgba(188,202,222,0.8)'
+      : hgt > 1050 ? 'rgba(112,96,80,0.78)'
+      : hgt > 700 ? 'rgba(80,88,62,0.78)'
+      : hgt > 360 ? 'rgba(44,80,52,0.78)'
+      : hgt > 170 ? 'rgba(56,98,56,0.78)'
+      : 'rgba(84,114,66,0.78)';
+    g.fillRect(i * cell, j * cell, cell + 1, cell + 1);
+  }
+  reliefCache.set(key, c);
+  return c;
+}
+
 export function drawMinimap(ctx, view, x, y, size) {
   const { state, mission, target, from, storm, route } = view;
   panel(ctx, x, y, size, size, 12);
   const scale = size / 17000;
   const px = (wx) => x + size / 2 + (wx - 400) * scale;
   const pz = (wz) => y + size - 14 - wz * scale;
-  // storm shading west of the wall
   ctx.save();
   ctx.beginPath(); ctx.roundRect(x, y, size, size, 12); ctx.clip();
-  ctx.fillStyle = 'rgba(52,56,74,0.75)';
-  ctx.fillRect(x, y, clamp(px(storm.wallX) - x, 0, size), size);
+  // the country first: relief, then the river winding through it
+  ctx.globalAlpha = 0.55;
+  ctx.drawImage(chartRelief(size), x, y, size, size);
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = 'rgba(110,196,220,0.9)';
+  ctx.lineWidth = Math.max(1.6, size * 0.008);
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath();
+  for (let wz = -1600; wz <= 16800; wz += 420) {
+    const rx = px(riverCentre(wz)), rz = pz(wz);
+    if (wz === -1600) ctx.moveTo(rx, rz); else ctx.lineTo(rx, rz);
+  }
+  ctx.stroke();
+  // storm danger area west of the wall: cold wash with a hatched edge
+  ctx.fillStyle = 'rgba(40,48,78,0.62)';
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(clamp(px(storm.wallX), x, x + size), y);
+  ctx.lineTo(clamp(px(storm.wallX), x, x + size), y + size);
+  ctx.lineTo(x, y + size);
+  ctx.closePath(); ctx.fill();
   ctx.strokeStyle = 'rgba(200,205,225,0.8)'; ctx.setLineDash([5, 5]); ctx.lineWidth = 1.6;
   ctx.beginPath(); ctx.moveTo(px(storm.wallX), y); ctx.lineTo(px(storm.wallX), y + size); ctx.stroke();
   ctx.setLineDash([]);
@@ -274,6 +327,28 @@ export function drawMinimap(ctx, view, x, y, size) {
   if (size > 260) {
     halo('CANYON', clampLabelX(px(midCanyon.x) - 46, 'CANYON'), pz(midCanyon.z) + 24, 'rgba(255,215,106,0.95)', 'center');
     halo('RIDGE', clampLabelX(px(midRidge.x) + 42, 'RIDGE'), pz(midRidge.z) - 24, 'rgba(143,208,201,0.95)', 'center');
+    // chart legend, bottom edge, clear of both routes: what the
+    // relief, river and storm wash mean, in one quiet strip
+    ctx.save();
+    ctx.fillStyle = 'rgba(10,14,20,0.78)';
+    ctx.beginPath(); ctx.roundRect(x + 10, y + size - 34, 292, 24, 6); ctx.fill();
+    ctx.strokeStyle = 'rgba(216,178,92,0.4)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.roundRect(x + 10, y + size - 34, 292, 24, 6); ctx.stroke();
+    ctx.fillStyle = 'rgba(206,218,234,0.95)';
+    ctx.beginPath();
+    ctx.moveTo(x + 20, y + size - 15); ctx.lineTo(x + 28, y + size - 27); ctx.lineTo(x + 36, y + size - 15);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(110,196,220,0.95)'; ctx.lineWidth = 2.4; ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x + 122, y + size - 18);
+    ctx.quadraticCurveTo(x + 131, y + size - 26, x + 140, y + size - 18);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(96,110,160,0.95)';
+    ctx.beginPath(); ctx.roundRect(x + 196, y + size - 27, 16, 12, 3); ctx.fill();
+    ctx.restore();
+    text(ctx, 'high ground', x + 42, y + size - 21, 11, 'rgba(243,230,200,0.9)', 'left', 600, 'Arial, sans-serif');
+    text(ctx, 'river', x + 146, y + size - 21, 11, 'rgba(243,230,200,0.9)', 'left', 600, 'Arial, sans-serif');
+    text(ctx, 'storm', x + 218, y + size - 21, 11, 'rgba(243,230,200,0.9)', 'left', 600, 'Arial, sans-serif');
   }
   // aeroplane
   ctx.save();
